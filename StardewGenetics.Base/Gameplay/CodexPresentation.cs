@@ -190,7 +190,8 @@ internal static class CodexPresentation
 
         var individual=genetic.Kind==GeneticMaterialKind.Individual;
         IReadOnlyList<GenotypeGeneEntry> actualGenes=Array.Empty<GenotypeGeneEntry>();
-        bool actualGenesAvailable=individual&&TryGetActualGenes(record,out actualGenes);
+        bool actualGenesAvailable=individual&&TryGetActualGenes(record,out actualGenes,
+            access.HasFlag(GeneticInfoAccess.ChromosomeStructure));
         IReadOnlyList<PhenotypeEffect>? resolvedEffects=null;
         EvaluationPhenotypeInput phenotypeInput=EvaluationPhenotypeInput.Unavailable();
         if(individual)
@@ -781,7 +782,8 @@ internal static class CodexPresentation
     }
 
     /// <summary>从真实遗传记录提取当前实际基因型基因列表；仅用于已获权限允许的展示或比较，不依赖知识掌握记录。</summary>
-    internal static bool TryGetActualGenes(GeneticRecord? record,out IReadOnlyList<GenotypeGeneEntry> genes)
+    internal static bool TryGetActualGenes(GeneticRecord? record,out IReadOnlyList<GenotypeGeneEntry> genes,
+        bool preservePhase=true)
     {
         genes=Array.Empty<GenotypeGeneEntry>();
         var material=record?.Material;
@@ -794,7 +796,8 @@ internal static class CodexPresentation
             list.Add(new GenotypeGeneEntry
             {
                 LocusId=pair.Key,
-                Alleles=pair.Value.ToList()
+                Alleles=preservePhase?pair.Value.ToList():
+                    pair.Value.OrderBy(allele=>allele,StringComparer.Ordinal).ToList()
             });
         }
         genes=list.AsReadOnly();

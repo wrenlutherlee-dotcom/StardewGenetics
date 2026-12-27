@@ -209,16 +209,17 @@ internal sealed class HostEngineeringContainerSet
                 Invalid:true);
         if(materialRaw!=null)
         {
-            var resolved=MaterialBindingCodec.Resolve(materialRaw,saveId,item.Stack,find);
-            if(!supported||resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material==null||
-                string.IsNullOrWhiteSpace(resolved.Material.Record.MaterialId))
+            var lookup=HostMaterialEntityLookupLogic.ResolveItem(materialRaw,item.QualifiedItemId,item.Stack,
+                saveId,core.Bindings,find);
+            if(!supported||lookup.Status!=HostMaterialLookupStatus.Available||lookup.Material==null||
+                string.IsNullOrWhiteSpace(lookup.Material.Record.MaterialId))
                 return new HostEngineeringSlotData(address,true,false,item.QualifiedItemId,item.Stack,
                     item.maximumStackSize(),quality,color,modData,fingerprint,materialRaw,null,
                     Invalid:true);
             return new HostEngineeringSlotData(address,true,false,item.QualifiedItemId,item.Stack,
                 item.maximumStackSize(),quality,color,modData,fingerprint,materialRaw,null,
-                resolved.Material.Record.MaterialId,HostEngineeringTrackedKind.Material,
-                resolved.Material.Record.Material.Identity.SpeciesId,resolved.Material.Record.Material.Kind);
+                lookup.Material.Record.MaterialId,HostEngineeringTrackedKind.Material,
+                lookup.SpeciesId,lookup.Material.Record.Material.Kind);
         }
         if(carrierRaw!=null)
         {

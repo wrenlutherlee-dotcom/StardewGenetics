@@ -4,6 +4,7 @@ using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
+using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Host;
 
 namespace StardewGenetics.Base;
@@ -37,15 +38,18 @@ internal sealed class GameteMaterialRow
     public string SelectLabel {get;}
     public string PartnerButtonLabel {get;}
     public bool ShowPartnerButton {get;}
+    public string RoleLabel {get;}
+    public bool HasRoleLabel => !string.IsNullOrWhiteSpace(RoleLabel);
     public bool Selected {get;}
     public bool IsPartner {get;}
     public float Opacity => Selected||IsPartner?1f:0.9f;
 
     internal GameteMaterialRow(EngineeringMaterialEntry entry,string displayLine,string summaryLine,
-        string selectLabel,string partnerLabel,bool showPartner,bool selected,bool partner)
+        string selectLabel,string partnerLabel,bool showPartner,bool selected,bool partner,string roleLabel)
     {
         Entry=entry;DisplayLine=displayLine;SummaryLine=summaryLine;SelectLabel=selectLabel;
         PartnerButtonLabel=partnerLabel;ShowPartnerButton=showPartner;Selected=selected;IsPartner=partner;
+        RoleLabel=roleLabel;
     }
 }
 
@@ -86,6 +90,7 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
     private readonly List<GameteOperationOption> operationList=new();
     private readonly List<GameteMaterialRow> materialRows=new();
     private readonly List<GameteChoiceRow> chromosomeRows=new();
+    private readonly List<GameteChoiceRow> donorChromosomeRows=new();
     private readonly List<GameteChoiceRow> targetLocusRows=new();
     private readonly List<GameteChoiceRow> donorLocusRows=new();
     private HostEngineeringOperation activeOperation=HostEngineeringOperation.GameteExtraction;
@@ -209,12 +214,18 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
     public bool IsMaterialListEmpty => materialRows.Count==0;
     public string MaterialListEmptyText => text.Text("gamete.material.empty");
     public string MaterialHeader => text.Format("gamete.material.header",materialRows.Count.ToString(CultureInfo.InvariantCulture));
+    public string SourceRoleName => activeOperation==HostEngineeringOperation.GameteExtraction
+        ?text.Text("gamete.role.extraction-source"):text.Text("gamete.role.target-gamete");
+    public string SecondRoleName => activeOperation==HostEngineeringOperation.GameteFusion
+        ?text.Text("gamete.role.fusion-partner"):text.Text("gamete.role.donor-gamete");
     public string SourceSelectionText => SelectedSource==null
         ?text.Text("gamete.selection.source-none")
-        :text.Format("gamete.selection.source",MaterialLine(SelectedSource));
+        :text.Format(activeOperation==HostEngineeringOperation.GameteExtraction
+            ?"gamete.selection.source-extraction":"gamete.selection.source-target",MaterialLine(SelectedSource));
     public string SecondSelectionText => !NeedsSecond?string.Empty:SelectedSecond==null
-        ?text.Text("gamete.selection.second-none")
-        :text.Format("gamete.selection.second",MaterialLine(SelectedSecond));
+        ?text.Format("gamete.selection.second-none-role",SecondRoleName)
+        :text.Format(activeOperation==HostEngineeringOperation.GameteFusion
+            ?"gamete.selection.second-partner":"gamete.selection.second-donor",MaterialLine(SelectedSecond));
     public bool ShowSecondSelection => NeedsSecond;
     public bool ShowSecondMaterialNotice => NeedsSecond&&SelectedSecond==null&&SelectedSource!=null;
     public string SecondMaterialNotice => text.Text("gamete.selection.second-required");
@@ -224,15 +235,36 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
     private EngineeringMaterialEntry? SelectedSource=>entries.FirstOrDefault(entry=>entry.Key==selectedSourceKey);
     private EngineeringMaterialEntry? SelectedSecond=>entries.FirstOrDefault(entry=>entry.Key==selectedSecondKey);
     private static string MaterialLine(EngineeringMaterialEntry entry)=>entry.DisplayName;
+    public bool ShowDonorAuthorization => activeOperation is HostEngineeringOperation.ChromosomeInsertion or
+        HostEngineeringOperation.LocusInsertion or HostEngineeringOperation.AlleleReplacement;
+    public string DonorAuthorizationText => SelectedSecond==null
+        ?text.Text("gamete.selection.donor-authorization-none")
+        :IsDonorAuthorized(SelectedSecond.Tracked?.Record)
+            ?text.Text("gamete.selection.donor-authorized")
+            :text.Text("gamete.selection.donor-not-authorized");
+    public bool HasSourceStructure => SelectedSource!=null&&ShowAnyGeneticDetails;
+    public string SourceStructureHeader => text.Text("gamete.structure.target-header");
+    public string SourceStructureText => DescribeRecord(SelectedSource?.Tracked?.Record);
+    public bool HasSecondStructure => SelectedSecond!=null&&NeedsSecond&&ShowAnyGeneticDetails;
+    public string SecondStructureHeader => text.Text(activeOperation==HostEngineeringOperation.GameteFusion
+        ?"gamete.structure.partner-header":"gamete.structure.donor-header");
+    public string SecondStructureText => DescribeRecord(SelectedSecond?.Tracked?.Record);
+    private bool ShowAnyGeneticDetails=>ShowStructure||ShowActualAlleles||ShowPloidy;
+    private static bool IsDonorAuthorized(GeneticRecord? record)=>record!=null&&
+        record.Annotations.Permissions.Contains(GametePermissions.IgnoreSpeciesRestriction,StringComparer.Ordinal);
 
     // ---------------------------------------------------------------- parameters / choices
     public bool HasParameterPicker => IsChromosomeOperation(activeOperation)||IsLocusOperation(activeOperation);
+    public bool ShowParameterPickerHeader => HasParameterPicker&&activeOperation!=HostEngineeringOperation.ChromosomeInsertion;
     public string ParameterPickerHeader => IsChromosomeOperation(activeOperation)
         ?text.Text(activeOperation==HostEngineeringOperation.ChromosomeInsertion
             ?"gamete.picker.donor-chromosome":"gamete.picker.target-chromosome")
         :text.Text("gamete.picker.locus");
     public bool ShowChromosomeChoices => chromosomeRows.Count>0;
     public IReadOnlyList<GameteChoiceRow> ChromosomeChoices => chromosomeRows;
+    public bool ShowDonorChromosomeChoices => donorChromosomeRows.Count>0;
+    public IReadOnlyList<GameteChoiceRow> DonorChromosomeChoices => donorChromosomeRows;
+    public string DonorChromosomeHeader => text.Text("gamete.picker.donor-chromosome");
     public bool ShowTargetLocusChoices => targetLocusRows.Count>0;
     public IReadOnlyList<GameteChoiceRow> TargetLocusChoices => targetLocusRows;
     public bool ShowDonorLocusChoices => donorLocusRows.Count>0;
@@ -240,7 +272,7 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
     public string TargetLocusHeader => text.Text("gamete.picker.target-locus");
     public string DonorLocusHeader => text.Text("gamete.picker.donor-locus");
     public string ChoiceEmptyText => text.Text("gamete.picker.no-choice");
-    public bool ShowChoiceEmpty => HasParameterPicker&&chromosomeRows.Count==0&&targetLocusRows.Count==0&&
+    public bool ShowChoiceEmpty => HasParameterPicker&&chromosomeRows.Count==0&&donorChromosomeRows.Count==0&&targetLocusRows.Count==0&&
         donorLocusRows.Count==0;
     public string SelectionSummaryText
     {
@@ -251,18 +283,25 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
                 lines.Add(text.Format("gamete.selection.role",
                     ExtractRole??text.Text("gamete.selection.role-unknown")));
             if(selectedChromosome>=0)
-                lines.Add(text.Format("gamete.selection.chromosome",
-                    selectedChromosome.ToString(CultureInfo.InvariantCulture)));
+                lines.Add(ShowStructure
+                    ?text.Format(activeOperation==HostEngineeringOperation.ChromosomeInsertion
+                        ?"gamete.selection.donor-chromosome":"gamete.selection.chromosome",
+                        selectedChromosome.ToString(CultureInfo.InvariantCulture))
+                    :text.Text("gamete.selection.chromosome-hidden"));
             if(selectedCopyPosition>=0)
-                lines.Add(text.Format("gamete.selection.copy",
-                    selectedCopyPosition.ToString(CultureInfo.InvariantCulture)));
+                lines.Add(ShowStructure?text.Format("gamete.selection.copy",
+                    selectedCopyPosition.ToString(CultureInfo.InvariantCulture)):
+                    text.Text("gamete.selection.copy-hidden"));
             if(selectedDonorCopyPosition>=0)
-                lines.Add(text.Format("gamete.selection.donor-copy",
-                    selectedDonorCopyPosition.ToString(CultureInfo.InvariantCulture)));
+                lines.Add(ShowStructure?text.Format("gamete.selection.donor-copy",
+                    selectedDonorCopyPosition.ToString(CultureInfo.InvariantCulture)):
+                    text.Text("gamete.selection.copy-hidden"));
             if(!string.IsNullOrWhiteSpace(selectedLocusId))
                 lines.Add(text.Format("gamete.selection.locus",text.LocusName(selectedLocusId!)));
             if(NeedsSecond)
                 lines.Add(SecondSelectionText);
+            if(ShowDonorAuthorization)
+                lines.Add(DonorAuthorizationText);
             if(ShowStructure)
                 lines.Add(text.Text("gamete.structure.visible"));
             else if(ShowPloidy)
@@ -313,6 +352,7 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
         entries.Clear();
         materialRows.Clear();
         chromosomeRows.Clear();
+        donorChromosomeRows.Clear();
         targetLocusRows.Clear();
         donorLocusRows.Clear();
         operationList.Clear();
@@ -643,6 +683,8 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
         bool partnerLabelIsFusion=activeOperation==HostEngineeringOperation.GameteFusion;
         string partnerLabel=partnerLabelIsFusion?text.Text("gamete.action.select-partner")
             :text.Text("gamete.action.select-donor");
+        string sourceLabel=text.Text(activeOperation==HostEngineeringOperation.GameteExtraction
+            ?"gamete.action.select-source-extraction":"gamete.action.select-source-target");
         materialRows.Clear();
         foreach(var entry in currentEntries.OrderBy(item=>SlotIndex(item.Slot)).ThenBy(item=>item.DisplayName,StringComparer.Ordinal))
         {
@@ -653,17 +695,23 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
                 ?text.Format("gamete.material.ploidy",entry.Tracked.Record.Material.Ploidy.ToString(CultureInfo.InvariantCulture))
                 :text.Text("codex.state.restricted");
             string summary=text.Format("gamete.material.summary",species,kind,entry.Quantity.ToString(CultureInfo.InvariantCulture),ploidy);
+            bool isSource=entry.Key==selectedSourceKey;
+            bool isSecond=NeedsSecond&&entry.Key==selectedSecondKey;
+            string roleLabel=isSource&&isSecond?string.Concat(SourceRoleName," / ",SecondRoleName):
+                isSource?SourceRoleName:isSecond?SecondRoleName:string.Empty;
             materialRows.Add(new GameteMaterialRow(entry,entry.DisplayName,summary,
-                text.Text("gamete.action.select-source"),partnerLabel,NeedsSecond,
-                entry.Key==selectedSourceKey,entry.Key==selectedSecondKey));
+                sourceLabel,partnerLabel,NeedsSecond,isSource,isSecond,roleLabel));
         }
         chromosomeRows.Clear();
+        donorChromosomeRows.Clear();
         targetLocusRows.Clear();
         donorLocusRows.Clear();
-        if(SelectedSource!=null&&IsChromosomeOperation(activeOperation))
+        if(activeOperation==HostEngineeringOperation.ChromosomeInsertion)
+        {
+            if(SelectedSecond!=null)BuildChromosomeRows(SelectedSecond.Tracked!.Record,true);
+        }
+        else if(SelectedSource!=null&&IsChromosomeOperation(activeOperation))
             BuildChromosomeRows(SelectedSource.Tracked!.Record,false);
-        if(SelectedSecond!=null&&activeOperation==HostEngineeringOperation.ChromosomeInsertion)
-            BuildChromosomeRows(SelectedSecond.Tracked!.Record,true);
         if(SelectedSource!=null&&IsLocusOperation(activeOperation))
             BuildTargetLocusRows(SelectedSource.Tracked!.Record);
         if(SelectedSecond!=null&&selectedLocusId!=null&&activeOperation is HostEngineeringOperation.LocusInsertion or
@@ -678,31 +726,39 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
 
     private void BuildChromosomeRows(GeneticRecord record,bool donor)
     {
+        var target=donor?donorChromosomeRows:chromosomeRows;
+        if(ShowStructure)
+        {
+            if(catalog==null)return;
+            var view=EngineeringStructureBuilder.Build(new EngineeringStructureContext(record,
+                text.DisplaySpeciesName(record.Material.Identity.SpeciesId),null,null,1,catalog,query,
+                source.Difficulty,text,EngineeringStructureViewMode.Chromosomes));
+            foreach(var row in view.Chromosomes.Where(item=>item.HomologCount>0))
+            {
+                int index=row.HomologIndex;
+                bool selected=donor
+                    ?selectedChromosome==row.ChromosomeNumber&&selectedDonorCopyPosition==index
+                    :selectedChromosome==row.ChromosomeNumber&&selectedCopyPosition==index;
+                target.Add(new GameteChoiceRow(string.Empty,row.ChromosomeNumber,index,row.DisplayLine,
+                    text.Text("gamete.action.select-choice"),selected));
+            }
+            return;
+        }
         var schema=SchemaOf(record);
         if(schema==null)return;
+        int ordinal=1;
         foreach(var chromosome in schema.Chromosomes.OrderBy(item=>item.Number))
         {
-            int copies=ShowStructure
-                ?record.Material.Chromosomes.GetValueOrDefault(chromosome.Number,record.Material.Ploidy)
-                :ShowPloidy?record.Material.Ploidy:0;
+            int copies=ShowPloidy?record.Material.Ploidy:0;
             if(copies<=0)continue;
             for(int index=0;index<copies;index++)
             {
-                string display;
-                if(ShowStructure)
-                {
-                    string chromosomeLabel=text.Format("engineering.structure.chromosome-label",
-                        chromosome.Number.ToString(CultureInfo.InvariantCulture));
-                    string homologLabel=text.Format("engineering.structure.homolog-label",
-                        (index+1).ToString(CultureInfo.InvariantCulture),copies.ToString(CultureInfo.InvariantCulture));
-                    display=string.Concat(chromosomeLabel," · ",homologLabel);
-                }
-                else display=text.Format("gamete.choice.blind-chromosome",
-                    chromosome.Number.ToString(CultureInfo.InvariantCulture),index.ToString(CultureInfo.InvariantCulture));
+                string display=text.Format("gamete.choice.blind-option",ordinal.ToString(CultureInfo.InvariantCulture));
+                ordinal++;
                 bool selected=donor
                     ?selectedChromosome==chromosome.Number&&selectedDonorCopyPosition==index
                     :selectedChromosome==chromosome.Number&&selectedCopyPosition==index;
-                chromosomeRows.Add(new GameteChoiceRow(string.Empty,chromosome.Number,index,display,
+                target.Add(new GameteChoiceRow(string.Empty,chromosome.Number,index,display,
                     text.Text("gamete.action.select-choice"),selected));
             }
         }
@@ -730,6 +786,19 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
                 int copiesAvailable=ShowStructure
                     ?record.Material.Chromosomes.GetValueOrDefault(locus.Chromosome,record.Material.Ploidy)
                     :record.Material.Ploidy;
+                if(!ShowStructure)
+                {
+                    int available=-1;
+                    for(int position=0;position<copiesAvailable;position++)
+                        if(!positions.Contains(position)){available=position;break;}
+                    if(available<0)continue;
+                    string hiddenLabel=string.Concat(text.LocusName(locus.Id)," · ",
+                        text.Text("gamete.choice.empty"));
+                    targetLocusRows.Add(new GameteChoiceRow(locus.Id,0,available,hiddenLabel,
+                        text.Text("gamete.action.select-choice"),
+                        selectedLocusId==locus.Id&&selectedCopyPosition==available));
+                    continue;
+                }
                 for(int position=0;position<copiesAvailable;position++)
                 {
                     if(positions.Contains(position))continue;
@@ -747,12 +816,27 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
             if(!record.Material.Genes.TryGetValue(locus.Id,out var copies)||copies==null||copies.Count==0||
                 !CopyPositions.TryGet(record.Material,locus.Id,locus.Chromosome,out var positions)||
                 positions.Count!=copies.Count)continue;
-            for(int i=0;i<copies.Count;i++)
+            if(ShowStructure)
             {
-                string label=string.Concat(text.LocusName(locus.Id)," · ",CopyLabel(positions[i])," · ",copies[i]);
-                targetLocusRows.Add(new GameteChoiceRow(locus.Id,0,positions[i],label,
+                for(int i=0;i<copies.Count;i++)
+                {
+                    string label=string.Concat(text.LocusName(locus.Id)," · ",CopyLabel(positions[i])," · ",copies[i]);
+                    targetLocusRows.Add(new GameteChoiceRow(locus.Id,0,positions[i],label,
+                        text.Text("gamete.action.select-choice"),
+                        selectedLocusId==locus.Id&&selectedCopyPosition==positions[i]));
+                }
+                continue;
+            }
+            // Normal: show each actual allele once in canonical allele order; the real copy position
+            // remains an internal Host parameter and is never displayed or inferred from row order.
+            foreach(string allele in copies.Distinct(StringComparer.Ordinal).OrderBy(value=>value,StringComparer.Ordinal))
+            {
+                int first=0;
+                while(first<copies.Count&&!string.Equals(copies[first],allele,StringComparison.Ordinal))first++;
+                string label=string.Concat(text.LocusName(locus.Id)," · ",allele);
+                targetLocusRows.Add(new GameteChoiceRow(locus.Id,0,positions[first],label,
                     text.Text("gamete.action.select-choice"),
-                    selectedLocusId==locus.Id&&selectedCopyPosition==positions[i]));
+                    selectedLocusId==locus.Id&&selectedCopyPosition==positions[first]));
             }
         }
     }
@@ -766,6 +850,18 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
         if(locus==null||!record.Material.Genes.TryGetValue(locusId,out var copies)||copies==null||copies.Count==0||
             !CopyPositions.TryGet(record.Material,locusId,locus.Chromosome,out var positions)||
             positions.Count!=copies.Count)return;
+        if(!ShowStructure)
+        {
+            foreach(string allele in copies.Distinct(StringComparer.Ordinal).OrderBy(value=>value,StringComparer.Ordinal))
+            {
+                int first=0;
+                while(first<copies.Count&&!string.Equals(copies[first],allele,StringComparison.Ordinal))first++;
+                string label=string.Concat(text.LocusName(locusId)," · ",allele);
+                donorLocusRows.Add(new GameteChoiceRow(locusId,0,positions[first],label,
+                    text.Text("gamete.action.select-choice"),selectedDonorCopyPosition==positions[first]));
+            }
+            return;
+        }
         for(int i=0;i<copies.Count;i++)
         {
             string label=string.Concat(text.LocusName(locusId)," · ",CopyLabel(positions[i])," · ",copies[i]);
@@ -794,9 +890,18 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
         if(previewResult.Results is {Count:>0} results)
         {
             foreach(var result in results)
+            {
                 lines.Add(ResultPreviewText(result));
+                var genetics=DescribePreviewResult(result);
+                if(!string.IsNullOrWhiteSpace(genetics))lines.Add(genetics);
+            }
         }
-        else if(previewResult.ExpectedResult!=null)lines.Add(ResultPreviewText(previewResult.ExpectedResult));
+        else if(previewResult.ExpectedResult!=null)
+        {
+            lines.Add(ResultPreviewText(previewResult.ExpectedResult));
+            var genetics=DescribePreviewResult(previewResult.ExpectedResult);
+            if(!string.IsNullOrWhiteSpace(genetics))lines.Add(genetics);
+        }
         if(previewResult.Viability is { } viability&&viability.Status!=HostGameteViabilityStatus.NotApplicable)
             lines.Add(ViabilityText(viability));
         return string.Join("\n",lines);
@@ -816,6 +921,93 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
             ?text.Format("gamete.result.ploidy",result.Ploidy.Value.ToString(CultureInfo.InvariantCulture))
             :string.Empty;
         return text.Format("gamete.result.line",kind,species,ploidy);
+    }
+
+    private string DescribeRecord(GeneticRecord? record)
+    {
+        if(record==null||catalog==null)return string.Empty;
+        var displayRecord=ShowActualAlleles&&ShowPloidy&&!ShowStructure
+            ?WithPhaseHiddenForDisplay(record):record;
+        var view=EngineeringStructureBuilder.Build(new EngineeringStructureContext(displayRecord,
+            text.DisplaySpeciesName(record.Material.Identity.SpeciesId),null,null,0,catalog,query,
+            source.Difficulty,text,ShowStructure?EngineeringStructureViewMode.Chromosomes:
+                EngineeringStructureViewMode.Loci));
+        return DescribeStructure(view);
+    }
+
+    /// <summary>Normal 的仅展示副本：等位基因逐位点独立排序并去除真实相位，绝不传给 Host 请求或写回 Core。</summary>
+    private static GeneticRecord WithPhaseHiddenForDisplay(GeneticRecord record)
+    {
+        var genes=CanonicalGenes(record.Material.Genes);
+        var copies=genes.ToDictionary(pair=>pair.Key,
+            pair=>(IReadOnlyList<int>)Array.AsReadOnly(Enumerable.Range(0,pair.Value.Count).ToArray()),
+            StringComparer.Ordinal);
+        var material=new GeneticMaterial(record.Material.Identity,record.Material.Kind,
+            record.Material.Ploidy,record.Material.Chromosomes,genes){CopyIndices=copies};
+        return new GeneticRecord(record.DataVersion,material,record.Lineage){Annotations=record.Annotations};
+    }
+
+    private static Dictionary<string,IReadOnlyList<string>> CanonicalGenes(
+        IReadOnlyDictionary<string,IReadOnlyList<string>> source)=>
+        source.OrderBy(pair=>pair.Key,StringComparer.Ordinal).ToDictionary(pair=>pair.Key,
+            pair=>(IReadOnlyList<string>)Array.AsReadOnly(pair.Value.OrderBy(allele=>allele,
+                StringComparer.Ordinal).ToArray()),StringComparer.Ordinal);
+
+    private string DescribePreviewResult(HostEngineeringResultPreview result)
+    {
+        if(catalog==null||(result.Genes==null&&result.CopyIndices==null&&result.Chromosomes==null))
+            return string.Empty;
+        var species=catalog.Species.FirstOrDefault(item=>
+            string.Equals(item.Id,result.SpeciesId,StringComparison.Ordinal));
+        if(species==null)return string.Empty;
+        GeneticMaterialKind? kind=result.Kind switch
+        {
+            "Gamete"=>GeneticMaterialKind.Gamete,
+            "Individual"=>GeneticMaterialKind.Individual,
+            _=>null
+        };
+        if(kind==null)return string.Empty;
+        bool hidePhase=ShowActualAlleles&&ShowPloidy&&!ShowStructure;
+        var chromosomes=hidePhase||result.Chromosomes==null?new Dictionary<int,int>():
+            result.Chromosomes.ToDictionary(pair=>pair.Key,pair=>pair.Value);
+        var rawGenes=result.Genes==null?new Dictionary<string,IReadOnlyList<string>>(StringComparer.Ordinal):
+            result.Genes.ToDictionary(pair=>pair.Key,
+                pair=>(IReadOnlyList<string>)Array.AsReadOnly(pair.Value.ToArray()),StringComparer.Ordinal);
+        var genes=hidePhase?CanonicalGenes(rawGenes):rawGenes;
+        var copies=hidePhase?genes.ToDictionary(pair=>pair.Key,
+            pair=>(IReadOnlyList<int>)Array.AsReadOnly(Enumerable.Range(0,pair.Value.Count).ToArray()),
+            StringComparer.Ordinal):result.CopyIndices==null?new Dictionary<string,IReadOnlyList<int>>(StringComparer.Ordinal):
+            result.CopyIndices.ToDictionary(pair=>pair.Key,
+                pair=>(IReadOnlyList<int>)Array.AsReadOnly(pair.Value.ToArray()),StringComparer.Ordinal);
+        var record=new GeneticRecord(1,new GeneticMaterial(
+            new GeneticIdentity(species.Id,species.Schema),kind.Value,result.Ploidy??0,chromosomes,genes)
+        {
+            CopyIndices=copies
+        });
+        var view=EngineeringStructureBuilder.Build(new EngineeringStructureContext(record,
+            text.DisplaySpeciesName(species.Id),null,null,0,catalog,query,source.Difficulty,text,
+            ShowStructure?EngineeringStructureViewMode.Chromosomes:EngineeringStructureViewMode.Loci));
+        return DescribeStructure(view);
+    }
+
+    private string DescribeStructure(EngineeringStructureView view)
+    {
+        var lines=new List<string>();
+        if(view.HasStructureSummary)lines.Add(view.StructureSummary);
+        if(view.ShowChromosomeView)
+        {
+            if(view.HasChromosomeNotice)lines.Add(view.ChromosomeNotice);
+            foreach(var row in view.Chromosomes.Where(item=>item.HomologCount>0))
+                lines.Add(row.DisplayLine);
+        }
+        else
+        {
+            if(view.HasLocusNotice)lines.Add(view.LocusNotice);
+            foreach(var row in view.Loci)
+                lines.Add(string.Concat(string.IsNullOrWhiteSpace(row.AddressLabel)?row.Name:row.AddressLabel,
+                    " · ",row.StateLabel));
+        }
+        return string.Join("\n",lines);
     }
 
     private string ViabilityText(HostGameteViabilityPrediction viability)

@@ -167,6 +167,18 @@ public sealed class ModEntry : Mod
 
     private void OnAssetRequested(object? sender,AssetRequestedEventArgs e)
     {
+        if(e.NameWithoutLocale.IsEquivalentTo(HostDefaultCropRegistration.AutoGameteTextureAsset))
+        {
+            e.LoadFrom(()=>Helper.ModContent.Load<Microsoft.Xna.Framework.Graphics.Texture2D>(
+                HostDefaultCropRegistration.AutoGameteModContentPath),AssetLoadPriority.Exclusive);
+            return;
+        }
+        if(e.NameWithoutLocale.IsEquivalentTo("Data/Objects"))
+        {
+            // 在所有常规 Data/Objects 编辑（含 CP）之后提交自动模板配子物品，不覆盖已有物品。
+            e.Edit(EditAutomaticCropGameteObjects,AssetEditPriority.Late+1000);
+            return;
+        }
         if(e.NameWithoutLocale.IsEquivalentTo(GeneticsContentAsset.DefaultCropTemplatesName))
         {
             e.LoadFrom(()=>new Dictionary<string,string>(StringComparer.Ordinal),AssetLoadPriority.Low);
@@ -174,6 +186,60 @@ public sealed class ModEntry : Mod
         }
         if(!e.NameWithoutLocale.IsEquivalentTo(GeneticsContentAsset.Name))return;
         e.LoadFrom(()=>new Dictionary<string,GeneticContentPack>(StringComparer.Ordinal),AssetLoadPriority.Low);
+    }
+
+    /// <summary>为合法默认模板自动作物注册独立宿主配子物品定义；不接触物品实体、遗传状态或存档。</summary>
+    private void EditAutomaticCropGameteObjects(IAssetData asset)
+    {
+        try
+        {
+            var templates=Helper.GameContent.Load<Dictionary<string,string>>(
+                GeneticsContentAsset.DefaultCropTemplatesName);
+            if(templates==null||templates.Count==0)return;
+            var enabled=templates.Where(pair=>!string.IsNullOrWhiteSpace(pair.Value)).ToArray();
+            if(enabled.Length!=1||!Helper.ModRegistry.IsLoaded(enabled[0].Key))return;
+            string owner=enabled[0].Key;
+            var crops=Helper.GameContent.Load<Dictionary<string,StardewValley.GameData.Crops.CropData>>(
+                "Data/Crops");
+            if(crops==null||crops.Count==0)return;
+            var objects=asset.AsDictionary<string,StardewValley.GameData.Objects.ObjectData>().Data;
+            var content=Helper.GameContent.Load<Dictionary<string,GeneticContentPack>>(GeneticsContentAsset.Name);
+            var bindings=content==null?Array.Empty<SpeciesBinding>():content.Values
+                .Where(pack=>pack!=null)
+                .SelectMany(pack=>pack.Bindings??Array.Empty<SpeciesBinding>()).ToArray();
+            var candidates=new List<HostDefaultCropCandidate>();
+            foreach(var pair in crops)
+            {
+                string? seed=HostDefaultCropRegistration.ObjectId(pair.Key);
+                string? harvest=HostDefaultCropRegistration.ObjectId(pair.Value?.HarvestItemId);
+                if(seed==null||seed!=pair.Key||harvest==null||
+                    !objects.TryGetValue(seed,out var seedData)||seedData==null||
+                    !objects.TryGetValue(harvest,out _))continue;
+                candidates.Add(new(seed,harvest,seedData.Category==-74));
+            }
+            foreach(var item in HostDefaultCropRegistration.GameteItemsFor(candidates,bindings,owner))
+            {
+                if(objects.ContainsKey(item.ItemId))continue;
+                objects[item.ItemId]=new StardewValley.GameData.Objects.ObjectData
+                {
+                    Name=item.ItemId,
+                    DisplayName=HostDefaultCropRegistration.AutoGameteName,
+                    Description=HostDefaultCropRegistration.AutoGameteDescription,
+                    Type="Basic",
+                    Category=0,
+                    Price=0,
+                    Texture=HostDefaultCropRegistration.AutoGameteTextureAsset,
+                    SpriteIndex=0,
+                    Edibility=-300,
+                    CanBeGivenAsGift=false
+                };
+            }
+        }
+        catch(Exception ex)
+        {
+            Monitor.Log($"Automatic crop gamete item registration skipped: {ex.GetType().Name}: {ex.Message}",
+                LogLevel.Warn);
+        }
     }
 
     private void OnAssetsInvalidated(object? sender,AssetsInvalidatedEventArgs e)
@@ -2106,9 +2172,11 @@ public sealed class ModEntry : Mod
             var state=TransactionStateCache.ReadOnlyState(snapshot,save.Restore);
             if(state==null)return false;
             var incomingTracked=state.Lifecycle.Find(incomingMaterialId);
+            var incomingKind=incomingTracked?.Record.Material.Kind;
             if(incomingTracked==null||incomingTracked.State!="core.active"||
                 incomingTracked.Quantity!=item.Stack||
-                incomingTracked.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual)
+                incomingKind is not (StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual or
+                    StardewGenetics.Core.Contracts.GeneticMaterialKind.Gamete))
                 return false;
             var targets=new List<(int Slot,int Quantity)>();
             int remaining=item.Stack;
@@ -2121,7 +2189,7 @@ public sealed class ModEntry : Mod
                 var targetTracked=state.Lifecycle.Find(targetMaterialId);
                 if(targetTracked==null||targetTracked.State!="core.active"||
                     targetTracked.Quantity!=targetItem.Stack||
-                    targetTracked.Record.Material.Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual)
+                    targetTracked.Record.Material.Kind!=incomingKind)
                     continue;
                 if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(item),
                     SmapiItemFingerprint.View(targetItem),
@@ -3760,7 +3828,7 @@ public sealed class ModEntry : Mod
         if(!HostBreedingInvariant.Validate(breedingState,state,mappings,out error))
             throw new InvalidDataException($"Breeding recovery invariant failed: {error}");
         var slots=new List<ObservedInventorySlot>();
-        slots.AddRange(HostGeneBankObservation.Build(saveId,bank,core.Bindings));
+        slots.AddRange(HostGeneBankObservation.Build(saveId,bank,core.Bindings,state.Lifecycle.Find));
         slots.AddRange(HostBreedingObservation.Build(saveId,breedingState,mappings,core.Bindings));
         return slots.AsReadOnly();
     }

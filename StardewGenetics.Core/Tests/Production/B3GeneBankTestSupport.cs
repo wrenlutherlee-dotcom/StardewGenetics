@@ -36,7 +36,8 @@ internal sealed class GeneBankTestEnv
     internal InMemoryCoreTransactionStore Store {get;}
     internal int MaxStack {get;set;}
 
-    internal GeneBankTestEnv(int maxStack=999,Action<GeneticsCore,CoreSaveState>? seed=null)
+    internal GeneBankTestEnv(int maxStack=999,Action<GeneticsCore,CoreSaveState>? seed=null,
+        bool includeGameteMapping=false)
     {
         MaxStack=maxStack;
         var schema=new SchemaReference(SchemaId,1);
@@ -59,14 +60,22 @@ internal sealed class GeneBankTestEnv
                     new Dictionary<string,IReadOnlyList<string>>{
                         ["A"]=new[]{"A","a"},["B"]=new[]{"B","b"}})
             },
-            Bindings=new[]
+            Bindings=(includeGameteMapping?new[]
+            {
+                new SpeciesBinding("stardew","(O)100",MaterialRoles.Seed,SpeciesId),
+                new SpeciesBinding("stardew","(O)100",MaterialRoles.Item,SpeciesId),
+                new SpeciesBinding("stardew","100",MaterialRoles.Plant,SpeciesId),
+                new SpeciesBinding("stardew","(O)101",MaterialRoles.Harvest,SpeciesId),
+                new SpeciesBinding("stardew","(O)101",MaterialRoles.Item,SpeciesId),
+                new SpeciesBinding("stardew","(O)100",MaterialRoles.Gamete,SpeciesId)
+            }:new[]
             {
                 new SpeciesBinding("stardew","(O)100",MaterialRoles.Seed,SpeciesId),
                 new SpeciesBinding("stardew","(O)100",MaterialRoles.Item,SpeciesId),
                 new SpeciesBinding("stardew","100",MaterialRoles.Plant,SpeciesId),
                 new SpeciesBinding("stardew","(O)101",MaterialRoles.Harvest,SpeciesId),
                 new SpeciesBinding("stardew","(O)101",MaterialRoles.Item,SpeciesId)
-            }
+            })
         };
         var loaded=ContentPackLoader.Load(new[]{new ContentPackSource(Owner,JsonSerializer.Serialize(pack,JsonOptions))});
         if(loaded.Errors.Count!=0||loaded.Core==null)

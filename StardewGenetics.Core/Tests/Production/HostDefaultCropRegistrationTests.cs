@@ -53,6 +53,12 @@ public sealed class HostDefaultCropRegistrationTests
             Assert.Equal(species,core.Bindings.Find("stardew",crop.SeedId,MaterialRoles.Plant)!.SpeciesId);
             Assert.Equal(species,core.Bindings.Find("stardew","(O)"+crop.HarvestId,MaterialRoles.Harvest)!.SpeciesId);
             Assert.Equal(species,core.Bindings.Find("stardew","(O)"+crop.HarvestId,MaterialRoles.Item)!.SpeciesId);
+            string gameteItem=HostDefaultCropRegistration.GameteQualifiedItemId(Owner,crop.SeedId);
+            Assert.NotEqual("(O)"+crop.SeedId,gameteItem);
+            Assert.NotEqual("(O)"+crop.HarvestId,gameteItem);
+            Assert.Null(core.Bindings.Find("stardew","(O)"+crop.SeedId,MaterialRoles.Gamete));
+            Assert.Null(core.Bindings.Find("stardew","(O)"+crop.HarvestId,MaterialRoles.Gamete));
+            Assert.Equal(species,core.Bindings.Find("stardew",gameteItem,MaterialRoles.Gamete)!.SpeciesId);
             Assert.Equal(3,core.ReproductionRules.ForSpecies(species).Count);
             Assert.All(core.ReproductionRules.ForSpecies(species),rule=>Assert.Empty(rule.CompatibleSpecies));
         }
@@ -60,6 +66,74 @@ public sealed class HostDefaultCropRegistrationTests
         session.Close();
         core.FreezeRules();
         Assert.True(core.RulesFrozen);
+
+        var reversedCore=LoadOfficial();
+        var reversedSession=new RegistrationSession(reversedCore);
+        Assert.Equal(3,HostDefaultCropRegistration.Register(reversedCore,reversedSession.ForOwner(Owner),Owner,
+            Template,crops.Reverse().ToArray(),_=>{}));
+        reversedSession.Close();
+        foreach(var crop in crops)
+        {
+            string expected=HostDefaultCropRegistration.GameteQualifiedItemId(Owner,crop.SeedId);
+            Assert.NotNull(reversedCore.Bindings.Find("stardew",expected,MaterialRoles.Gamete));
+            Assert.Equal(expected,HostDefaultCropRegistration.GameteQualifiedItemId(Owner,crop.SeedId));
+        }
+        Assert.NotEqual(HostDefaultCropRegistration.GameteQualifiedItemId(Owner,"Example.SeedA"),
+            HostDefaultCropRegistration.GameteQualifiedItemId(Owner,"Example.SeedB"));
+        Assert.NotEqual(HostDefaultCropRegistration.GameteQualifiedItemId(Owner,"Example.SeedA"),
+            HostDefaultCropRegistration.GameteQualifiedItemId(Owner+".Other","Example.SeedA"));
+    }
+
+    [Fact]
+    public void AutomaticGameteItemsUseDedicatedStableIdsAndHostGameAssetRegistration()
+    {
+        string first=HostDefaultCropRegistration.GameteQualifiedItemId(Owner,"Example.SeedA");
+        string second=HostDefaultCropRegistration.GameteQualifiedItemId(Owner,"Example.SeedB");
+        Assert.StartsWith("(O)"+HostDefaultCropRegistration.AutoGameteItemPrefix,first,StringComparison.Ordinal);
+        Assert.NotEqual(first,second);
+        Assert.NotEqual(HostDefaultCropRegistration.GameteQualifiedItemId(Owner+".Other","Example.SeedA"),first);
+        Assert.Equal(first,HostDefaultCropRegistration.GameteQualifiedItemId(Owner,"Example.SeedA"));
+        var explicitBinding=new SpeciesBinding("stardew","(O)Example.SeedA",MaterialRoles.Seed,Template);
+        var generated=HostDefaultCropRegistration.GameteItemsFor(new[]
+        {
+            new HostDefaultCropCandidate("Example.SeedA","Example.HarvestA",true),
+            new HostDefaultCropCandidate("Example.SeedB","Example.HarvestB",true),
+            new HostDefaultCropCandidate("Example.NotSeed","Example.HarvestC",false)
+        },new[]{explicitBinding},Owner);
+        var item=Assert.Single(generated);
+        Assert.Equal("Example.SeedB",item.SeedId);
+        Assert.Equal(second,item.QualifiedItemId);
+        Assert.Equal(HostDefaultCropRegistration.SpeciesId(Owner,"Example.SeedB"),item.SpeciesId);
+
+        var directory=new DirectoryInfo(AppContext.BaseDirectory);
+        while(directory!=null&&!File.Exists(Path.Combine(directory.FullName,"AGENTS.md")))
+            directory=directory.Parent;
+        Assert.NotNull(directory);
+        string root=directory!.FullName;
+        string host=File.ReadAllText(Path.Combine(root,"StardewGenetics.Host","ModEntry.cs"));
+        Assert.Contains("e.NameWithoutLocale.IsEquivalentTo(\"Data/Objects\")",host,StringComparison.Ordinal);
+        Assert.Contains("e.Edit(EditAutomaticCropGameteObjects,AssetEditPriority.Late+1000)",host,
+            StringComparison.Ordinal);
+        Assert.Contains("HostDefaultCropRegistration.GameteItemsFor(candidates,bindings,owner)",host,
+            StringComparison.Ordinal);
+        Assert.Contains("HostDefaultCropRegistration.AutoGameteTextureAsset",host,StringComparison.Ordinal);
+        Assert.Contains("Type=\"Basic\"",host,StringComparison.Ordinal);
+        Assert.Contains("Category=0",host,StringComparison.Ordinal);
+        Assert.Contains("Price=0",host,StringComparison.Ordinal);
+        Assert.Contains("Edibility=-300",host,StringComparison.Ordinal);
+        Assert.Contains("CanBeGivenAsGift=false",host,StringComparison.Ordinal);
+        string registration=File.ReadAllText(Path.Combine(root,"StardewGenetics.Host",
+            "HostDefaultCropRegistration.cs"));
+        Assert.DoesNotContain("(seed,MaterialRoles.Gamete)",registration,StringComparison.Ordinal);
+        Assert.Contains("(GameteQualifiedItemId(owner,crop.SeedId),MaterialRoles.Gamete)",registration,
+            StringComparison.Ordinal);
+        string project=File.ReadAllText(Path.Combine(root,"StardewGenetics.Host",
+            "StardewGenetics.Host.csproj"));
+        string package=File.ReadAllText(Path.Combine(root,"scripts","package-dev.ps1"));
+        Assert.Contains("assets/sprites/auto_gamete.png",project,StringComparison.Ordinal);
+        Assert.Contains("assets/sprites/auto_gamete.png",package,StringComparison.Ordinal);
+        byte[] png=File.ReadAllBytes(Path.Combine(root,"StardewGenetics.Host","assets","sprites","auto_gamete.png"));
+        Assert.True(png.Length>8&&png[0]==0x89&&png[1]==0x50&&png[2]==0x4E&&png[3]==0x47);
     }
 
     [Fact]

@@ -203,14 +203,16 @@ internal sealed class HostGeneBankService
             };
             return true;
         }
-        var mapping=HostGeneBank.FindItemMapping(core.Bindings,item.QualifiedItemId);
-        if(mapping==null)return false;
-        var resolved=SmapiMaterialBinding.Resolve(item,saveId,state.Lifecycle.Find,mapping.SpeciesId,
-            GeneticMaterialKind.Individual);
+        var resolved=SmapiMaterialBinding.Resolve(item,saveId,state.Lifecycle.Find);
         if(resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material==null||
             resolved.Material.State!="core.active"||
             string.IsNullOrWhiteSpace(resolved.Material.Record.MaterialId))
             return false;
+        var kind=resolved.Material.Record.Material.Kind;
+        var mapping=HostGeneBank.FindItemMapping(core.Bindings,item.QualifiedItemId,kind);
+        if(kind is not (GeneticMaterialKind.Individual or GeneticMaterialKind.Gamete)||mapping==null||
+            !string.Equals(mapping.SpeciesId,resolved.Material.Record.Material.Identity.SpeciesId,
+                StringComparison.Ordinal))return false;
         source=new HostGeneBankSourceSlot(address,slot,resolved.Material.Record.MaterialId,item.Stack,
             template,maximum,template.Fingerprint(),raw!);
         return true;
@@ -251,13 +253,15 @@ internal sealed class HostGeneBankService
         }
         if(!item.modData.TryGetValue(SmapiMaterialBinding.Key,out var raw)||string.IsNullOrWhiteSpace(raw)||
             observed.Binding!=raw)return null;
-        var mapping=HostGeneBank.FindItemMapping(core.Bindings,item.QualifiedItemId);
-        if(mapping==null)return null;
-        var resolved=SmapiMaterialBinding.Resolve(item,saveId,state.Lifecycle.Find,mapping.SpeciesId,
-            GeneticMaterialKind.Individual);
+        var resolved=SmapiMaterialBinding.Resolve(item,saveId,state.Lifecycle.Find);
         if(resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material==null||
             resolved.Material.State!="core.active"||
             string.IsNullOrWhiteSpace(resolved.Material.Record.MaterialId))return null;
+        var kind=resolved.Material.Record.Material.Kind;
+        var mapping=HostGeneBank.FindItemMapping(core.Bindings,item.QualifiedItemId,kind);
+        if(kind is not (GeneticMaterialKind.Individual or GeneticMaterialKind.Gamete)||mapping==null||
+            !string.Equals(mapping.SpeciesId,resolved.Material.Record.Material.Identity.SpeciesId,
+                StringComparison.Ordinal))return null;
         return new HostGeneBankTargetSlot(address,slot,false,resolved.Material.Record.MaterialId,item.Stack,
             template,maximum,observed.PhysicalFingerprint,raw);
     }
@@ -294,7 +298,7 @@ internal sealed class HostGeneBankService
             HostGeneBankStateCodec.Encode(bank)!=HostGeneBankStateCodec.Encode(outcome.AfterBank)||
             !HostGeneBankInvariant.Validate(bank,state,core.Bindings,out _,core.InheritanceDefinitions))return false;
         if(outcome.CoreOnly||outcome.Projected==null)return true;
-        var bankSlots=HostGeneBankObservation.Build(saveId,bank,core.Bindings);
+        var bankSlots=HostGeneBankObservation.Build(saveId,bank,core.Bindings,state.Lifecycle.Find);
         var scan=SmapiJointInventoryScanner.Scan(player,saveId,outcome.Projected.Revision,core.Bindings,
             state.Lifecycle.Find,out _,bankSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
         return scan.Snapshot!=null&&scan.Snapshot.Slots.ToHashSet().SetEquals(outcome.Projected.Slots);
@@ -334,7 +338,7 @@ internal sealed class HostGeneBankService
             }
             else
             {
-                var bankSlots=HostGeneBankObservation.Build(saveId,bank,core.Bindings);
+                var bankSlots=HostGeneBankObservation.Build(saveId,bank,core.Bindings,state.Lifecycle.Find);
                 var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,
                     out var observed,bankSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
                 if(scan.Snapshot==null)
@@ -406,7 +410,7 @@ internal sealed class HostGeneBankService
             if(outcome.Inventory==null||outcome.AfterBank==null||outcome.Projected==null||
                 baseline==null||observations==null)
                 return new(HostOperationStatus.Rejected,"host.bank.plan_invalid");
-            var bankSlotsBefore=HostGeneBankObservation.Build(saveId,bank,core.Bindings);
+            var bankSlotsBefore=HostGeneBankObservation.Build(saveId,bank,core.Bindings,state.Lifecycle.Find);
             var guard=PhysicalInventoryGuard.ForPlan(baseline,outcome.Inventory,observations);
             if(guard==null)return new(HostOperationStatus.Rejected,"host.bank.plan_invalid");
             var afterBank=outcome.AfterBank;
@@ -455,7 +459,7 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
         var baseline=context.Baseline;
         var expected=context.Plan;
         var guard=context.Guard;
-        var afterSlots=HostGeneBankObservation.Build(saveId,afterBank,bindings);
+        var afterSlots=HostGeneBankObservation.Build(saveId,afterBank,bindings,context.Candidate);
         var container="player:"+player.UniqueMultiplayerID.ToString(CultureInfo.InvariantCulture);
         bool physicalApplied=false;
         IReadOnlyList<PlayerSlotWrite>? writes=null;
@@ -534,7 +538,8 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
                                 context.Inheritance)
                             :SmapiGeneticItemFactory.CreateFromTemplate(spec.OutputTemplate,saveId,
                                 new GeneticInventorySlot(spec.Address,spec.AfterMaterialId,spec.AfterQuantity),
-                                bindings,context.Candidate);
+                                bindings,context.Candidate,
+                                spec.IsGamete?GeneticMaterialKind.Gamete:GeneticMaterialKind.Individual);
                         if(replacement==null||replacement.Stack!=spec.AfterQuantity||
                             !string.Equals(replacement.QualifiedItemId,spec.OutputTemplate.QualifiedItemId,
                                 StringComparison.Ordinal))return null;

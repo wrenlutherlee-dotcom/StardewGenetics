@@ -49,6 +49,8 @@ internal sealed record HostGeneBankSlotWriteSpec(
     public string? BeforeCarrierBinding {get;init;}
     /// <summary>载体写入后绑定原文（ReduceQuantity/MergeIntoStack）</summary>
     public string? AfterCarrierBinding {get;init;}
+    /// <summary>该物理槽写入的普通遗传材料是完整配子（新建输出时绑定与解析使用 Gamete 类型）</summary>
+    public bool IsGamete {get;init;}
 }
 
 /// <summary>
@@ -125,9 +127,11 @@ internal static class HostGeneBankSlotWriteRules
                 else
                 {
                     if(!ValidateOutputTemplate(outputTemplate,change.After,bindings,candidate))return null;
+                    bool gamete=candidate(change.After.MaterialId)?.Record.Material.Kind==
+                        GeneticMaterialKind.Gamete;
                     specs.Add(new HostGeneBankSlotWriteSpec(change.Address,index,
                         HostGeneBankSlotWriteKind.CreateOutput,null,0,null,null,null,
-                        change.After.MaterialId,change.After.Quantity,outputTemplate));
+                        change.After.MaterialId,change.After.Quantity,outputTemplate){IsGamete=gamete});
                 }
                 continue;
             }
@@ -243,21 +247,23 @@ internal static class HostGeneBankSlotWriteRules
             }
 
             if(change.After.Quantity<=change.Before.Quantity)return null;
-            var mapping=HostGeneBank.FindItemMapping(bindings,state.QualifiedItemId);
-            if(mapping==null||
-                !string.Equals(mapping.SpeciesId,
-                    candidate(change.After.MaterialId)?.Record.Material.Identity.SpeciesId,StringComparison.Ordinal)||
+            var afterMaterial=candidate(change.After.MaterialId);
+            var afterKind=afterMaterial?.Record.Material.Kind;
+            var mapping=HostGeneBank.FindItemMapping(bindings,state.QualifiedItemId,afterKind);
+            if(afterMaterial==null||afterKind is not (GeneticMaterialKind.Individual or GeneticMaterialKind.Gamete)||
+                mapping==null||
+                !string.Equals(mapping.SpeciesId,afterMaterial.Record.Material.Identity.SpeciesId,StringComparison.Ordinal)||
                 !ValidateTemplateMaterial(outputTemplate,bindings,candidate,change.After.MaterialId,
                     change.After.Quantity,allowStored:false))
                 return null;
             var nextBinding=MaterialBindingCodec.Encode(new MaterialBinding(1,saveId,change.After.MaterialId));
             if(MaterialBindingCodec.Resolve(nextBinding,saveId,change.After.Quantity,candidate,
-                mapping.SpeciesId,GeneticMaterialKind.Individual).Status!=MaterialBindingStatus.Resolved)
+                mapping.SpeciesId,afterKind.Value).Status!=MaterialBindingStatus.Resolved)
                 return null;
             specs.Add(new HostGeneBankSlotWriteSpec(change.Address,index,
                 HostGeneBankSlotWriteKind.MergeIntoStack,state.QualifiedItemId,change.Before.Quantity,
                 observed.PhysicalFingerprint,observed.Binding,nextBinding,change.After.MaterialId,
-                change.After.Quantity,outputTemplate));
+                change.After.Quantity,outputTemplate){IsGamete=afterKind==GeneticMaterialKind.Gamete});
         }
         return specs.AsReadOnly();
     }
@@ -275,11 +281,13 @@ internal static class HostGeneBankSlotWriteRules
         Func<string,TrackedMaterial?> find,string? materialId,int? exactQuantity,bool allowStored)
     {
         if(template==null||!template.Valid()||!HostGeneBank.ValidIdentifier(materialId))return false;
-        var mapping=HostGeneBank.FindItemMapping(bindings,template.QualifiedItemId);
-        if(mapping==null)return false;
         var material=find(materialId!);
         if(material==null||!string.Equals(material.Record.MaterialId,materialId,StringComparison.Ordinal)||
-            material.Record.Material.Kind!=GeneticMaterialKind.Individual||
+            material.Record.Material.Kind is not (GeneticMaterialKind.Individual or GeneticMaterialKind.Gamete))
+            return false;
+        var kind=material.Record.Material.Kind;
+        var mapping=HostGeneBank.FindItemMapping(bindings,template.QualifiedItemId,kind);
+        if(mapping==null||
             !string.Equals(material.Record.Material.Identity.SpeciesId,mapping.SpeciesId,StringComparison.Ordinal)||
             material.State is not ("core.active" or "core.stored")||
             material.State=="core.stored"&&!allowStored||

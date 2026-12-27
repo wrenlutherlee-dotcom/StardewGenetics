@@ -214,7 +214,7 @@ internal static class HostMaterialEligibilityLogic
         TrackedMaterial material,GeneticMaterial definition,string[] provenRoles,bool active,
         SpeciesBinding[] itemBindings,string speciesId)
     {
-        if(definition.Kind!=GeneticMaterialKind.Individual)
+        if(definition.Kind is not (GeneticMaterialKind.Individual or GeneticMaterialKind.Gamete))
             return Fail(lookup,true,ReasonBankNotIndividual,provenRoles);
         if(!active)
             return Fail(lookup,true,ReasonBankInactive,provenRoles);
@@ -224,10 +224,16 @@ internal static class HostMaterialEligibilityLogic
         bool hasSeedlingMapping=itemBindings.Any(binding=>
             string.Equals(binding.Role,HostBreeding.SeedlingRole,StringComparison.Ordinal)&&
             string.Equals(binding.SpeciesId,speciesId,StringComparison.Ordinal));
-        if(material.Quantity<1||(!hasItemMapping&&!hasSeedlingMapping))
+        bool hasGameteMapping=itemBindings.Any(binding=>
+            string.Equals(binding.Role,MaterialRoles.Gamete,StringComparison.Ordinal)&&
+            string.Equals(binding.SpeciesId,speciesId,StringComparison.Ordinal));
+        bool mapped=definition.Kind==GeneticMaterialKind.Gamete?hasGameteMapping:
+            hasItemMapping||hasSeedlingMapping;
+        if(material.Quantity<1||!mapped)
             return Fail(lookup,true,ReasonBankUnsupportedItem,provenRoles);
         // 实验植株与普通遗传材料同为个体材料，可按显式 seedling 角色存入/取出种质资源库。
-        return Ok(lookup,provenRoles,hasSeedlingMapping?HostBreeding.SeedlingRole:MaterialRoles.Item);
+        return Ok(lookup,provenRoles,definition.Kind==GeneticMaterialKind.Gamete?MaterialRoles.Gamete:
+            hasSeedlingMapping?HostBreeding.SeedlingRole:MaterialRoles.Item);
     }
 
     private static HostMaterialEligibility EvaluateEngineeringExtraction(HostMaterialEntityLookup lookup,
@@ -252,6 +258,12 @@ internal static class HostMaterialEligibilityLogic
     {
         if(!usableState||environment.Query.Validate(record).Count!=0)
             return Fail(lookup,true,ReasonInvalid,provenRoles);
+        if(definition.Kind==GeneticMaterialKind.Gamete)
+        {
+            if(!provenRoles.Contains(MaterialRoles.Gamete,StringComparer.Ordinal))
+                return Fail(lookup,true,ReasonEngineeringRoleNotEditable,provenRoles);
+            return Ok(lookup,provenRoles,MaterialRoles.Gamete);
+        }
         if(definition.Kind!=GeneticMaterialKind.Individual)
             return Fail(lookup,true,ReasonEngineeringNotIndividual,provenRoles);
         if(string.Equals(lookup.Role,MaterialRoles.Harvest,StringComparison.Ordinal))

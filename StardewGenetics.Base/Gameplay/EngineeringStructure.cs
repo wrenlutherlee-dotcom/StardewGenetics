@@ -322,6 +322,18 @@ internal static class EngineeringStructureBuilder
             return EmptyView(context.Mode, materialName, emptyLabel, text, showActualAlleles);
         }
         var material = record.Material;
+        // Normal 允许实际等位基因但不允许染色体结构/相位：展示副本独立排序，真实记录保持不变。
+        if (showActualAlleles && showPloidy && !showStructure)
+        {
+            var canonicalGenes = material.Genes.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)Array.AsReadOnly(
+                    pair.Value.OrderBy(allele => allele, StringComparer.Ordinal).ToArray()), StringComparer.Ordinal);
+            var canonicalCopies = canonicalGenes.ToDictionary(pair => pair.Key,
+                pair => (IReadOnlyList<int>)Array.AsReadOnly(Enumerable.Range(0, pair.Value.Count).ToArray()),
+                StringComparer.Ordinal);
+            material = new GeneticMaterial(material.Identity, material.Kind, material.Ploidy,
+                material.Chromosomes, canonicalGenes) { CopyIndices = canonicalCopies };
+        }
         var species = context.Catalog?.Species.FirstOrDefault(item =>
             string.Equals(item.Id, material.Identity.SpeciesId, StringComparison.Ordinal));
         var schema = context.Catalog?.Schemas.FirstOrDefault(item => item.Identity == material.Identity.Schema);

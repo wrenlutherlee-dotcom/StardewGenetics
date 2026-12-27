@@ -554,6 +554,13 @@ internal static class ProgressionEventReader
                     practice=new PracticeGrant(PracticeKind.Nursery,count,eventKey);
                 break;
             }
+            case CodexKnowledgeEvents.GameteEngineeringEventType:
+            {
+                if(CodexKnowledgeEvents.TryParseGameteEngineeringOutputIds(payload,out var outputIds))
+                    foreach(var outputId in outputIds)
+                        AddFact(TryStructureFact(findMaterial(outputId),catalog,query));
+                break;
+            }
         }
         return new ProgressionEventInput(owner,eventDay,currentDay,facts.AsReadOnly(),practice);
     }

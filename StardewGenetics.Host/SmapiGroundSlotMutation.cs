@@ -255,11 +255,15 @@ internal static class SmapiGroundSlotMutation
             !MaterialBindingCodec.TryDecode(raw,out var binding)||binding==null||
             binding.SaveId!=saveId||item.Stack<=0||!SmapiGeneticItemFactory.SupportsBatchItem(item))
             return false;
+        var lookup=HostMaterialEntityLookupLogic.ResolveItem(raw,item.QualifiedItemId,item.Stack,saveId,
+            core.Bindings,find);
+        if(lookup.Status!=HostMaterialLookupStatus.Available||lookup.MaterialId!=binding.MaterialId)return false;
         var sourceTracked=find(binding.MaterialId);
+        var sourceKind=sourceTracked?.Record.Material.Kind;
         if(sourceTracked==null||sourceTracked.State!="core.active"||
             sourceTracked.Quantity!=item.Stack||
             sourceTracked.Record.MaterialId!=binding.MaterialId||
-            sourceTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)return false;
+            sourceKind is not (GeneticMaterialKind.Individual or GeneticMaterialKind.Gamete))return false;
         // 含空槽时原有容量判定必然通过，无需对全部堆叠重复做遗传合并预检；
         // 实际拾取仍经精确转移和完整联合库存验证。
         if(player.Items.Any(existing=>existing==null))return true;
@@ -274,10 +278,14 @@ internal static class SmapiGroundSlotMutation
                 !MaterialBindingCodec.TryDecode(targetRaw,out var targetBinding)||targetBinding==null||
                 targetBinding.SaveId!=saveId)continue;
             var targetTracked=find(targetBinding.MaterialId);
+            var targetLookup=HostMaterialEntityLookupLogic.ResolveItem(targetRaw,targetItem.QualifiedItemId,
+                targetItem.Stack,saveId,core.Bindings,find);
             if(targetTracked==null||targetTracked.State!="core.active"||
                 targetTracked.Quantity!=targetItem.Stack||
                 targetTracked.Record.MaterialId!=targetBinding.MaterialId||
-                targetTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)continue;
+                targetTracked.Record.Material.Kind!=sourceKind||
+                targetLookup.Status!=HostMaterialLookupStatus.Available||
+                targetLookup.MaterialId!=targetBinding.MaterialId)continue;
             if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(item),
                 SmapiItemFingerprint.View(targetItem),
                 SmapiBatchHook.VanillaCompatible(targetItem,item)))continue;
@@ -307,10 +315,14 @@ internal static class SmapiGroundSlotMutation
         // 此处只做容量规划；精确源地址、数量、全库存一致性和补偿均由每次 ExecuteTransfer 验证。
         // 不再先扫描整世界后马上让执行器重复扫描相同物理状态。
         var resolved=SmapiMaterialBinding.Resolve(item,saveId,find);
+        var sourceLookup=HostMaterialEntityLookupLogic.ResolveItem(raw,item.QualifiedItemId,item.Stack,saveId,
+            bindings,find);
         var sourceTracked=resolved.Material;
-        if(resolved.Status!=MaterialBindingStatus.Resolved||sourceTracked?.State!="core.active"||
+        var sourceKind=sourceTracked?.Record.Material.Kind;
+        if(resolved.Status!=MaterialBindingStatus.Resolved||sourceLookup.Status!=HostMaterialLookupStatus.Available||
+            sourceLookup.MaterialId!=resolved.Material?.Record.MaterialId||sourceTracked?.State!="core.active"||
             sourceTracked.Quantity!=item.Stack||
-            sourceTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)
+            sourceKind is not (GeneticMaterialKind.Individual or GeneticMaterialKind.Gamete))
             return PlayerSlotWriteStatus.Rejected;
 
         var merges=new List<(int Slot,int Quantity)>();
@@ -324,9 +336,13 @@ internal static class SmapiGroundSlotMutation
                 !MaterialBindingCodec.TryDecode(targetRaw,out var targetBinding)||targetBinding==null||
                 targetBinding.SaveId!=saveId)continue;
             var targetTracked=find(targetBinding.MaterialId);
+            var targetLookup=HostMaterialEntityLookupLogic.ResolveItem(targetRaw,targetItem.QualifiedItemId,
+                targetItem.Stack,saveId,bindings,find);
             if(targetTracked?.State!="core.active"||targetTracked.Quantity!=targetItem.Stack||
-                targetTracked.Record.Material.Kind!=GeneticMaterialKind.Individual||
-                targetTracked.Record.MaterialId!=targetBinding.MaterialId)continue;
+                targetTracked.Record.Material.Kind!=sourceKind||
+                targetTracked.Record.MaterialId!=targetBinding.MaterialId||
+                targetLookup.Status!=HostMaterialLookupStatus.Available||
+                targetLookup.MaterialId!=targetBinding.MaterialId)continue;
             if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(item),
                 SmapiItemFingerprint.View(targetItem),
                 SmapiBatchHook.VanillaCompatible(targetItem,item)))continue;

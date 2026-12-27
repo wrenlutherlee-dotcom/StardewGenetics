@@ -25,6 +25,7 @@ internal static class CodexKnowledgeEvents
     internal const string GeneBankDepositEventType="core.gene_bank.deposit";
     internal const string GeneBankWithdrawEventType="core.gene_bank.withdraw";
     internal const string GeneBankMergeEventType="core.gene_bank.merge";
+    internal const string GameteEngineeringEventType="core.engineering.gamete";
 
     /// <summary>
     /// 处理一条已提交的宿主/核心事件；仅当会话为主机可写状态且事件合法时才会修改图鉴知识。
@@ -79,6 +80,9 @@ internal static class CodexKnowledgeEvents
                 case BreedingStartEventType:
                     // 人工有性繁殖批次的子代为新的有性结果，不继承亲本掌握结论，也不在批次创建时自动观察。
                     changed=false;
+                    break;
+                case GameteEngineeringEventType:
+                    changed=ProcessGameteEngineering(session,catalog,query,findMaterial,payload,collector);
                     break;
                 default:
                     changed=false;
@@ -217,6 +221,49 @@ internal static class CodexKnowledgeEvents
             if(Observe(session,material,catalog,query,collector))changed=true;
         }
         return changed;
+    }
+
+    private static bool ProcessGameteEngineering(CodexSession session,GeneticsCatalog catalog,
+        IGeneticsQuery query,Func<string?,TrackedMaterial?> findMaterial,string payload,FactCollector collector)
+    {
+        if(!TryParseGameteEngineeringOutputIds(payload,out var outputIds))return false;
+        bool changed=false;
+        foreach(var outputId in outputIds)
+            if(Observe(session,findMaterial(outputId),catalog,query,collector))changed=true;
+        return changed;
+    }
+
+    /// <summary>读取已提交完整配子工程事件的产物身份；只解析当前格式并拒绝空/重复/超量载荷。</summary>
+    internal static bool TryParseGameteEngineeringOutputIds(string? payload,out IReadOnlyList<string> outputIds)
+    {
+        outputIds=Array.Empty<string>();
+        if(string.IsNullOrWhiteSpace(payload)||payload.Length>MaximumPayloadLength)return false;
+        try
+        {
+            using var document=JsonDocument.Parse(payload);
+            var root=document.RootElement;
+            if(root.ValueKind!=JsonValueKind.Object||
+                !root.TryGetProperty("Kind",out var kind)||kind.ValueKind!=JsonValueKind.String||
+                kind.GetString()!="gamete"||!root.TryGetProperty("Outputs",out var outputs)||
+                outputs.ValueKind!=JsonValueKind.Array)return false;
+            var list=new List<string>();
+            var seen=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var output in outputs.EnumerateArray())
+            {
+                if(list.Count>=64||output.ValueKind!=JsonValueKind.Object||
+                    !output.TryGetProperty("MaterialId",out var id)||id.ValueKind!=JsonValueKind.String)
+                    return false;
+                string? value=id.GetString();
+                if(string.IsNullOrWhiteSpace(value)||!seen.Add(value))return false;
+                list.Add(value);
+            }
+            if(list.Count==0)return false;
+            outputIds=Array.AsReadOnly(list.ToArray());
+            return true;
+        }
+        catch(JsonException){}
+        catch(InvalidOperationException){}
+        return false;
     }
 
     private static bool Observe(CodexSession session,TrackedMaterial? material,GeneticsCatalog catalog,

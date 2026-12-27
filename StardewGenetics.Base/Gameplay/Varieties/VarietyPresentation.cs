@@ -215,7 +215,8 @@ internal static class VarietyPresentation
                 :text.Text("codex.state.restricted")));
         bool genotypeAllowed=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualGenotype);
         bool allelesAllowed=GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ActualAlleles);
-        bool actualGenesAvailable=CodexPresentation.TryGetActualGenes(record,out var actualGenes);
+        bool actualGenesAvailable=CodexPresentation.TryGetActualGenes(record,out var actualGenes,
+            GeneticsVisibility.Allows(difficulty,GeneticInfoAccess.ChromosomeStructure));
         if(!genotypeAllowed||!allelesAllowed)
             rows.Add(new PresentationRow(text.Text("material.field.genotype"),text.Text("codex.state.restricted")));
         else if(!actualGenesAvailable)

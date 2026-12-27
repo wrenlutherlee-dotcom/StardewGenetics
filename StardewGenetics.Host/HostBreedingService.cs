@@ -122,7 +122,7 @@ internal sealed class HostBreedingService
             error??="host.bank.corrupt";
             return false;
         }
-        slots=HostGeneBankObservation.Build(saveId,bank,core.Bindings);
+        slots=HostGeneBankObservation.Build(saveId,bank,core.Bindings,state.Lifecycle.Find);
         return true;
     }
 

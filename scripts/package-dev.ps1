@@ -280,7 +280,8 @@ $hostFiles = @(
     'manifest.json',
     'StardewGenetics.Host.dll',
     'StardewGenetics.Core.dll',
-    'StardewGenetics.Host.deps.json'
+    'StardewGenetics.Host.deps.json',
+    'assets/sprites/auto_gamete.png'
 )
 $baseFiles = @(
     'manifest.json',

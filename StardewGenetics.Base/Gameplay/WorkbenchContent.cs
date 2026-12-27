@@ -547,13 +547,13 @@ internal sealed class WorkbenchContent
     }
 
     /// <summary>
-    /// 统一同步基因工程工作台与空白承载物配方；只有确认未达标才移除知识。
+    /// 同步当前完整配子工程的基因工程工作台配方；只有确认未达标才移除该工作台知识。
+    /// 旧空白载体配方为历史兼容方案 B：不再向未学习的玩家发放，也不撤销已经学习过的知识。
     /// 未知等级仍不授予工程操作权限，也不删除工作台、物品或材料。
     /// </summary>
     internal static bool EnsureGeneEngineeringRecipesUnlocked(Farmer? player,int? skillLevel,int requiredLevel)
     {
         if(player==null)return false;
-        SyncRecipeKnowledge(player,BaseOfficialContent.BlankCarrierRecipeId,skillLevel,requiredLevel);
         SyncRecipeKnowledge(player,BaseOfficialContent.GeneWorkbenchRecipeId,skillLevel,requiredLevel);
         return EngineeringContent.IsRecipeUnlocked(skillLevel,requiredLevel);
     }

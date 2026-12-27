@@ -149,7 +149,7 @@ internal sealed class HostGameteEngineeringRuntime
             target=new HostEngineeringSlotRef(HostEngineeringAddress.PlayerPublic,
                 index.ToString(CultureInfo.InvariantCulture));
         return new HostEngineeringOperationResult(HostOperationStatus.Reused,null,receipt.Id,
-            primary.MaterialId,primary.Kind,primary.SpeciesId,primary.QualifiedItemId,payload.TraceId,
+            primary.MaterialId,primary.Kind,primary.SpeciesId,primary.QualifiedItemId,null,
             payload.GoldCost,target,payload.PlanToken)
         {
             Results=payload.Outputs.Select(item=>new HostEngineeringOperationResultItem(item.MaterialId,
@@ -227,7 +227,7 @@ internal sealed class HostGameteEngineeringRuntime
                     item.Payload.MaterialId,item.Payload.Kind,item.Payload.SpeciesId,
                     item.Payload.QualifiedItemId)).ToArray();
                 return new HostEngineeringOperationResult(HostOperationStatus.Completed,null,plan.TransactionId,
-                    plan.ResultId,plan.ResultKind,plan.ResultSpeciesId,plan.ResultItemId,plan.TraceId,
+                    plan.ResultId,plan.ResultKind,plan.ResultSpeciesId,plan.ResultItemId,null,
                     plan.Fee.FinalCost,plan.Target,plan.PlanToken)
                 {
                     Results=outputs

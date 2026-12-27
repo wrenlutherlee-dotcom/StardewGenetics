@@ -298,7 +298,12 @@ internal sealed record HostEngineeringResultDetails(
     string? ResourceId,
     string? LocusId,
     string? AlleleId,
-    IReadOnlyList<HostEngineeringChangePreview> Changes);
+    IReadOnlyList<HostEngineeringChangePreview> Changes)
+{
+    internal IReadOnlyDictionary<int,int>? Chromosomes {get;init;}
+    internal IReadOnlyDictionary<string,IReadOnlyList<string>>? Genes {get;init;}
+    internal IReadOnlyDictionary<string,IReadOnlyList<int>>? CopyIndices {get;init;}
+}
 
 /// <summary>工程联合事务事件载荷；用于恢复日志/回执白名单校验与持久幂等重放结果读取</summary>
 internal sealed record HostEngineeringEventPayload(
@@ -387,7 +392,8 @@ internal static class HostEngineeringPreviewProjection
         HostEngineeringInfoVisibility visibility)
     {
         if(details==null)return null;
-        return visibility switch
+        bool full=visibility==HostEngineeringInfoVisibility.Full;
+        var preview=visibility switch
         {
             HostEngineeringInfoVisibility.SpeciesOnly=>new HostEngineeringResultPreview(
                 details.Kind,details.SpeciesId),
@@ -396,6 +402,23 @@ internal static class HostEngineeringPreviewProjection
             _=>new HostEngineeringResultPreview(details.Kind,details.SpeciesId,details.Ploidy,
                 details.DefinitionId,details.ResourceId,details.Changes,details.LocusId,details.AlleleId)
         };
+        return preview with
+        {
+            Chromosomes=full?details.Chromosomes:null,
+            Genes=full?details.Genes:visibility==HostEngineeringInfoVisibility.NoChromosomeStructure
+                ?CanonicalGenes(details.Genes):null,
+            CopyIndices=full?details.CopyIndices:null
+        };
+    }
+
+    /// <summary>Normal 只暴露实际等位基因多重集合：逐位点独立排序，顺序不再对应真实相位/连锁。</summary>
+    private static IReadOnlyDictionary<string,IReadOnlyList<string>>? CanonicalGenes(
+        IReadOnlyDictionary<string,IReadOnlyList<string>>? source)
+    {
+        if(source==null)return null;
+        return new Dictionary<string,IReadOnlyList<string>>(source.OrderBy(pair=>pair.Key,StringComparer.Ordinal)
+            .ToDictionary(pair=>pair.Key,pair=>(IReadOnlyList<string>)Array.AsReadOnly(
+                pair.Value.OrderBy(allele=>allele,StringComparer.Ordinal).ToArray()),StringComparer.Ordinal));
     }
 }
 

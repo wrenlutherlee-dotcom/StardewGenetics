@@ -334,7 +334,8 @@ internal static class GeneBankPresentation
             }
             bool individual=genetic.Kind==GeneticMaterialKind.Individual;
             IReadOnlyList<GenotypeGeneEntry> actualGenes=Array.Empty<GenotypeGeneEntry>();
-            bool actualGenesAvailable=individual&&CodexPresentation.TryGetActualGenes(material.Record,out actualGenes);
+            bool actualGenesAvailable=individual&&CodexPresentation.TryGetActualGenes(material.Record,out actualGenes,
+                access.HasFlag(GeneticInfoAccess.ChromosomeStructure));
             string? signature=null;
             if(actualGenesAvailable)
             {

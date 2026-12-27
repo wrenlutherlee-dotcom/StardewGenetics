@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Content;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Definitions;
@@ -54,7 +55,8 @@ internal sealed class HostEngineeringTestEnv
 
     internal HostEngineeringTestEnv(Action<GeneticsCore,CoreSaveState>? seed=null,
         Action<IGeneticsHostPolicyRegistry>? configurePolicies=null,int extractionFee=200,
-        int editingFee=500,int surcharge=100,bool includeHeat=false,bool includeGameteItems=false)
+        int editingFee=500,int surcharge=100,bool includeHeat=false,bool includeGameteItems=false,
+        bool includeAutoCrop=false)
     {
         this.extractionFee=extractionFee;
         this.editingFee=editingFee;
@@ -121,6 +123,15 @@ internal sealed class HostEngineeringTestEnv
                 new DevelopmentRule(SpeciesId,2,2,2,2,Array.Empty<string>(),Array.Empty<string>(),Array.Empty<string>()),
                 new DevelopmentRule(SpeciesAlt,2,2,2,2,Array.Empty<string>(),Array.Empty<string>(),Array.Empty<string>())
             }:Array.Empty<DevelopmentRule>(),
+            Reproduction=includeAutoCrop?new[]
+            {
+                new ReproductionDefinition(Owner+".reproduction.auto.self",SpeciesId,
+                    ReproductionMode.SelfFertilization,TransferMode.Pollination,Array.Empty<string>()),
+                new ReproductionDefinition(Owner+".reproduction.auto.cross",SpeciesId,
+                    ReproductionMode.CrossFertilization,TransferMode.Pollination,Array.Empty<string>()),
+                new ReproductionDefinition(Owner+".reproduction.auto.clone",SpeciesId,
+                    ReproductionMode.Clonal,TransferMode.Direct,Array.Empty<string>())
+            }:Array.Empty<ReproductionDefinition>(),
             InheritanceCapabilities=new[]
             {
                 new SpeciesInheritanceCapability(SpeciesId,
@@ -136,6 +147,13 @@ internal sealed class HostEngineeringTestEnv
             throw new InvalidOperationException("Failed to load engineering test content: "+
                 string.Join("; ",loaded.Errors.Select(e=>e.Code)));
         Core=loaded.Core;
+        if(includeAutoCrop)
+        {
+            var session=new RegistrationSession(Core);
+            Assert.Equal(1,HostDefaultCropRegistration.Register(Core,session.ForOwner(Owner),Owner,SpeciesId,
+                new[]{new HostDefaultCropCandidate("R1AutoSeed","R1AutoHarvest",true)},_=>{}));
+            session.Close();
+        }
         Core.FreezeRules();
         var save=Core.CreateSave(SaveId);
         seed?.Invoke(Core,save);

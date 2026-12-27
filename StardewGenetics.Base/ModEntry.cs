@@ -860,10 +860,8 @@ public sealed class ModEntry : Mod
             var policy=TechnologyUnlockResolver.PolicySnapshot(config?.Progression);
             bool unlocked=EngineeringContent.IsRecipeUnlocked(level,required);
             bool mismatch=TechnologyUnlockResolver.HasKnownSkillLevel(level)&&(unlocked
-                ?!WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.BlankCarrierRecipeId)||
-                    !WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.GeneWorkbenchRecipeId)
-                :WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.BlankCarrierRecipeId)||
-                    WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.GeneWorkbenchRecipeId));
+                ?!WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.GeneWorkbenchRecipeId)
+                :WorkbenchContent.IsRecipeKnown(Game1.player,BaseOfficialContent.GeneWorkbenchRecipeId));
             bool stateChanged=!geneRecipeSyncInitialized||force||level!=lastGeneRecipeSkillLevel||
                 lastGeneRecipePolicySnapshot!=policy||lastGeneRecipeUnlocked!=unlocked;
             if(!stateChanged&&!mismatch)return;

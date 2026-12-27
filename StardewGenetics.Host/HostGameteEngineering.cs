@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -55,6 +56,19 @@ internal static class HostGameteEvents
 {
     internal const string Engineering="core.engineering.gamete";
     internal const string PlanPrefix="sg-gamete-plan-v1:";
+}
+
+/// <summary>物种到唯一显式 gamete 角色物品的正式映射；不按名称或物品类型猜测。</summary>
+internal static class HostGameteItems
+{
+    internal static string? Find(SpeciesBindings bindings,string speciesId)
+    {
+        var matches=bindings.Export().Where(item=>item!=null&&item.AdapterId=="stardew"&&
+            item.CarrierDefinitionId==null&&item.Role==MaterialRoles.Gamete&&
+            string.Equals(item.SpeciesId,speciesId,StringComparison.Ordinal))
+            .Select(item=>item.ObjectId).Distinct(StringComparer.Ordinal).ToArray();
+        return matches.Length==1?matches[0]:null;
+    }
 }
 
 internal sealed record HostGameteConsumption(string MaterialId,int Quantity);
@@ -170,18 +184,22 @@ internal sealed class HostGameteEngineeringPlanner
             !GeneticInventoryValidation.MatchesLifecycle(baseline,current.Lifecycle))
             return Reject(request,HostGameteErrors.InvalidInventory,raw.Revision);
 
-        if(!TryResolveInput(view,current,request.Source,out var source,out string? sourceError))
+        bool extraction=request.Operation==HostEngineeringOperation.GameteExtraction;
+        if(!TryResolveInput(view,current,request.Source,gameteInput:!extraction,
+            extractionRole:extraction?request.Role:null,out var source,out string? sourceError))
             return Reject(request,sourceError??HostGameteErrors.SourceChanged,raw.Revision);
         HostEngineeringInput? secondary=null;
         if(request.Operation==HostEngineeringOperation.GameteFusion)
         {
-            if(!TryResolveInput(view,current,request.Partner,out secondary,out string? partnerError))
+            if(!TryResolveInput(view,current,request.Partner,gameteInput:true,extractionRole:null,
+                out secondary,out string? partnerError))
                 return Reject(request,partnerError??HostGameteErrors.SourceChanged,raw.Revision);
         }
         else if(request.Operation is HostEngineeringOperation.ChromosomeInsertion or
             HostEngineeringOperation.LocusInsertion or HostEngineeringOperation.AlleleReplacement)
         {
-            if(!TryResolveInput(view,current,request.Donor,out secondary,out string? donorError))
+            if(!TryResolveInput(view,current,request.Donor,gameteInput:true,extractionRole:null,
+                out secondary,out string? donorError))
                 return Reject(request,donorError??HostGameteErrors.SourceChanged,raw.Revision);
         }
         if(secondary!=null&&source.Address!=secondary.Address)
@@ -637,9 +655,7 @@ internal sealed class HostGameteEngineeringPlanner
             string templateItemId=outputTemplates[i].QualifiedItemId;
             var outputPayload=new HostGameteOutputPayload(outputIds[i],kind,
                 draft.Record.Material.Identity.SpeciesId,templateItemId,draft.Record.Material.Ploidy,nodeId);
-            var details=new HostEngineeringResultDetails(kind,draft.Record.Material.Identity.SpeciesId,
-                draft.Record.Material.Ploidy,null,templateItemId,null,null,
-                Array.Empty<HostEngineeringChangePreview>());
+            var details=BuildResultDetails(kind,draft.Record,templateItemId);
             var preview=HostEngineeringPreviewProjection.FilterResult(details,request.Visibility)!;
             outputPlans.Add(new HostGameteOutputPlan(outputPayload,preview,outputTemplates[i],draft.Record,nodeId,
                 familyId,transactionId+":out:"+i.ToString(CultureInfo.InvariantCulture),draft.InheritLineage,
@@ -687,7 +703,9 @@ internal sealed class HostGameteEngineeringPlanner
             }
         }
 
-        string traceId=HostStableIdentity.Derive(secret,"gamete-engineering-trace",saveId,request.RequestId);
+        // 兼容 a740 事件载荷的非空关联字段（不是 EngineeringTraceStore 的引用）；
+        // 新事务使用真实事务 ID，且不再作为公共结果 TraceId 返回。
+        string correlationId=transactionId;
         var time=new GeneticTime("stardew:"+saveId,checked(env.GameDay*10000L+env.TimeOfDay));
         int moneyAfter=moneyBefore-fee.FinalCost;
         var newViability=new HostGametePlanDetails(Array.AsReadOnly(consumptions),outputPlans.AsReadOnly(),viability,failureReasons);
@@ -695,7 +713,7 @@ internal sealed class HostGameteEngineeringPlanner
             HostEngineeringRequestFingerprint.ComputePlanContent(request),view.ComputeHash(),inventoryPlan,
             fee,moneyBefore,request.Operation,outputPayloads);
         var payload=new HostGameteEventPayload("gamete",core.EffectiveRuleFingerprint??"",request.RequestId,
-            HostEngineeringRequestFingerprint.Compute(request),(int)request.Operation,source.MaterialId,traceId,
+            HostEngineeringRequestFingerprint.Compute(request),(int)request.Operation,source.MaterialId,correlationId,
             Array.AsReadOnly(consumptions),outputPayloads.AsReadOnly(),Array.Empty<HostEngineeringPlainChange>(),
             fee.FinalCost,moneyBefore,moneyAfter,inventoryPlan,time,planToken);
         string payloadJson=JsonSerializer.Serialize(payload);
@@ -768,9 +786,7 @@ internal sealed class HostGameteEngineeringPlanner
             return Reject(request,HostGameteErrors.InvalidState,raw.Revision,fee:fee,gamete:newViability);
         string planTokenFinal=JsonSerializer.Deserialize<HostGameteEventPayload>(payloadJson)?.PlanToken??planToken;
         var primary=outputPlans[0];
-        var primaryDetails=new HostEngineeringResultDetails(primary.Payload.Kind,primary.Payload.SpeciesId,
-            primary.Payload.Ploidy,null,primary.Payload.QualifiedItemId,null,null,
-            Array.Empty<HostEngineeringChangePreview>());
+        var primaryDetails=BuildResultDetails(primary.Payload.Kind,primary.Draft,primary.Payload.QualifiedItemId);
         return new HostEngineeringPlan
         {
             Prepared=true,Blocked=false,Unlocked=true,Operation=request.Operation,CoreRevision=raw.Revision,
@@ -784,7 +800,7 @@ internal sealed class HostGameteEngineeringPlanner
                 primary.Payload.MaterialId,payloadJson)}),TransactionId=transactionId,
             TransactionFingerprint=txFingerprint,RequestFingerprint=HostEngineeringRequestFingerprint.Compute(request),
             PlanToken=planTokenFinal,ResultId=primary.Payload.MaterialId,ResultKind=primary.Payload.Kind,
-            ResultItemId=primary.Payload.QualifiedItemId,ResultSpeciesId=primary.Payload.SpeciesId,TraceId=traceId,
+            ResultItemId=primary.Payload.QualifiedItemId,ResultSpeciesId=primary.Payload.SpeciesId,TraceId=null,
             EventPayloadJson=payloadJson,ResultDetails=primaryDetails,
             Target=new HostEngineeringSlotRef(HostEngineeringAddress.PlayerPublic,ParseSlotIndex(outputAddresses[0].SlotId)
                 .ToString(CultureInfo.InvariantCulture)),
@@ -796,12 +812,21 @@ internal sealed class HostGameteEngineeringPlanner
         };
     }
 
-    private string? FindGameteItem(string speciesId)
+    private string? FindGameteItem(string speciesId)=>HostGameteItems.Find(core.Bindings,speciesId);
+
+    private static HostEngineeringResultDetails BuildResultDetails(string kind,GeneticRecord record,string itemId)
     {
-        var matches=core.Bindings.Export().Where(item=>item!=null&&item.AdapterId=="stardew"&&
-            item.Role==MaterialRoles.Gamete&&item.SpeciesId==speciesId&&item.CarrierDefinitionId==null)
-            .Select(item=>item.ObjectId).Distinct(StringComparer.Ordinal).ToArray();
-        return matches.Length==1?matches[0]:null;
+        var material=record.Material;
+        return new HostEngineeringResultDetails(kind,material.Identity.SpeciesId,material.Ploidy,null,itemId,
+            null,null,Array.Empty<HostEngineeringChangePreview>())
+        {
+            Chromosomes=new ReadOnlyDictionary<int,int>(
+                new Dictionary<int,int>(material.Chromosomes)),
+            Genes=new ReadOnlyDictionary<string,IReadOnlyList<string>>(material.Genes.ToDictionary(pair=>pair.Key,
+                pair=>(IReadOnlyList<string>)Array.AsReadOnly(pair.Value.ToArray()),StringComparer.Ordinal)),
+            CopyIndices=new ReadOnlyDictionary<string,IReadOnlyList<int>>(material.CopyIndices.ToDictionary(pair=>pair.Key,
+                pair=>(IReadOnlyList<int>)Array.AsReadOnly(pair.Value.ToArray()),StringComparer.Ordinal))
+        };
     }
 
     private static int ParseSlotIndex(string slot)=>int.TryParse(slot,NumberStyles.None,CultureInfo.InvariantCulture,out int index)?index:int.MaxValue;
@@ -855,7 +880,8 @@ internal sealed class HostGameteEngineeringPlanner
     }
 
     private bool TryResolveInput(HostEngineeringInventoryView view,CoreSaveState current,
-        HostEngineeringSlotRef? reference,out HostEngineeringInput input,out string? error)
+        HostEngineeringSlotRef? reference,bool gameteInput,string? extractionRole,
+        out HostEngineeringInput input,out string? error)
     {
         input=null!;error=null;
         if(reference==null||string.IsNullOrWhiteSpace(reference.Container)||
@@ -872,7 +898,8 @@ internal sealed class HostGameteEngineeringPlanner
         }
         var slot=view.FindSlot(publicId,reference.Slot);
         if(slot==null||slot.Empty||slot.Invalid||slot.TrackedKind!=HostEngineeringTrackedKind.Material||
-            string.IsNullOrWhiteSpace(slot.TrackedId)||string.IsNullOrWhiteSpace(slot.BindingRaw))
+            string.IsNullOrWhiteSpace(slot.TrackedId)||string.IsNullOrWhiteSpace(slot.BindingRaw)||
+            string.IsNullOrWhiteSpace(slot.ItemId))
         {
             error=HostGameteErrors.SourceChanged;
             return false;
@@ -882,6 +909,65 @@ internal sealed class HostGameteEngineeringPlanner
             tracked.State is not ("core.active" or "core.stored")||tracked.BiologicalStatus!=BiologicalStatus.Unknown)
         {
             error=HostGameteErrors.SourceChanged;
+            return false;
+        }
+        var speciesId=tracked.Record.Material.Identity.SpeciesId;
+        var kind=tracked.Record.Material.Kind;
+        if(string.IsNullOrWhiteSpace(speciesId)||tracked.Record.MaterialId!=slot.TrackedId||
+            slot.MaterialKind!=kind||!string.Equals(slot.SpeciesId,speciesId,StringComparison.Ordinal)||
+            string.IsNullOrWhiteSpace(slot.BindingRaw))
+        {
+            error=HostGameteErrors.SourceChanged;
+            return false;
+        }
+        if(gameteInput)
+        {
+            if(kind!=GeneticMaterialKind.Gamete)
+            {
+                error=HostGameteErrors.MaterialType;
+                return false;
+            }
+            if(!string.Equals(HostGameteItems.Find(core.Bindings,speciesId),slot.ItemId,StringComparison.Ordinal))
+            {
+                error=HostGameteErrors.SourceChanged;
+                return false;
+            }
+        }
+        else
+        {
+            if(kind!=GeneticMaterialKind.Individual)
+            {
+                error=HostGameteErrors.MaterialType;
+                return false;
+            }
+            var roleMapping=string.IsNullOrWhiteSpace(extractionRole)?null:
+                core.Bindings.Find("stardew",slot.ItemId!,extractionRole!);
+            if(roleMapping==null||roleMapping.CarrierDefinitionId!=null||
+                !string.Equals(roleMapping.SpeciesId,speciesId,StringComparison.Ordinal)||
+                string.Equals(extractionRole,MaterialRoles.Gamete,StringComparison.Ordinal))
+            {
+                error=HostEngineeringErrors.RoleInvalid;
+                return false;
+            }
+        }
+        var resolved=MaterialBindingCodec.Resolve(slot.BindingRaw,saveId,slot.Quantity,current.Lifecycle.Find,
+            speciesId,kind);
+        if(resolved.Status!=MaterialBindingStatus.Resolved||resolved.Material==null||
+            resolved.Material.Record.MaterialId!=tracked.Record.MaterialId)
+        {
+            error=HostGameteErrors.SourceChanged;
+            return false;
+        }
+        if(core.Validation.Validate(tracked.Record).Count!=0)
+        {
+            error=HostGameteErrors.InvalidState;
+            return false;
+        }
+        var registered=core.Permissions.Export();
+        if(tracked.Record.Annotations.Permissions.Any(permission=>
+            !registered.Contains(permission,StringComparer.Ordinal)))
+        {
+            error=HostGameteErrors.InvalidState;
             return false;
         }
         input=new HostEngineeringInput(slot,slot.Address,slot.TrackedId!,slot.Quantity,slot.ItemId!,tracked.Record);

@@ -814,7 +814,8 @@ internal sealed class CodexRuntime
             ("sg.codex.bank.withdraw",CodexKnowledgeEvents.GeneBankWithdrawEventType),
             ("sg.codex.bank.merge",CodexKnowledgeEvents.GeneBankMergeEventType),
             ("sg.codex.breeding.nursery",CodexKnowledgeEvents.NurseryEventType),
-            ("sg.codex.breeding.start",CodexKnowledgeEvents.BreedingStartEventType)
+            ("sg.codex.breeding.start",CodexKnowledgeEvents.BreedingStartEventType),
+            ("sg.codex.engineering.gamete",CodexKnowledgeEvents.GameteEngineeringEventType)
         };
         foreach(var (id,type) in subscriptions)
         {

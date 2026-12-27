@@ -246,10 +246,11 @@ public sealed class AlphaR05R1BreedingRecoveryTests:IDisposable
             StringComparison.Ordinal);
         Assert.DoesNotContain("bindings.Find(\"stardew\",source.QualifiedItemId,\"item\")",factorySource,
             StringComparison.Ordinal);
-        Assert.Contains("HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,old.QualifiedItemId)",
+        Assert.Contains("HostMaterialEntityLookupLogic.ResolveItem(observed.Binding,old.QualifiedItemId",
             preparationSource,StringComparison.Ordinal);
         Assert.Contains("HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,source.QualifiedItemId)",
             factorySource,StringComparison.Ordinal);
+        Assert.Contains("HostMaterialEntityLookupLogic.ResolveItemRole",factorySource,StringComparison.Ordinal);
     }
 
     [Fact]

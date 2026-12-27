@@ -332,15 +332,23 @@ internal sealed class HostJointTransactionExecutor
         if(snapshot.SaveId!=incomingBinding.SaveId||snapshot.SaveId!=targetBinding.SaveId||
             !core.TryRestoreSave(snapshot.SaveId,snapshot,out var current)||current==null)
             return JointCommitStatus.Rejected;
+        var incomingLookup=HostMaterialEntityLookupLogic.ResolveItem(incomingRaw,incoming.QualifiedItemId,
+            incoming.Stack,snapshot.SaveId,core.Bindings,current.Lifecycle.Find);
+        var targetLookup=HostMaterialEntityLookupLogic.ResolveItem(targetRaw,targetItem.QualifiedItemId,
+            targetItem.Stack,snapshot.SaveId,core.Bindings,current.Lifecycle.Find);
+        if(incomingLookup.Status!=HostMaterialLookupStatus.Available||incomingLookup.MaterialId!=incomingBinding.MaterialId||
+            targetLookup.Status!=HostMaterialLookupStatus.Available||targetLookup.MaterialId!=targetBinding.MaterialId)
+            return JointCommitStatus.Rejected;
         var incomingTracked=current.Lifecycle.Find(incomingBinding.MaterialId);
         var targetTracked=current.Lifecycle.Find(targetBinding.MaterialId);
+        var incomingKind=incomingTracked?.Record.Material.Kind;
         if(incomingTracked==null||incomingTracked.State!="core.active"||
             incomingTracked.Quantity!=incoming.Stack||
             incomingTracked.Record.MaterialId!=incomingBinding.MaterialId||
-            incomingTracked.Record.Material.Kind!=GeneticMaterialKind.Individual||
+            incomingKind is not (GeneticMaterialKind.Individual or GeneticMaterialKind.Gamete)||
             quantity>incoming.Stack||targetTracked==null||targetTracked.State!="core.active"||
             targetTracked.Quantity!=targetItem.Stack||targetTracked.Record.MaterialId!=targetBinding.MaterialId||
-            targetTracked.Record.Material.Kind!=GeneticMaterialKind.Individual)
+            targetTracked.Record.Material.Kind!=incomingKind)
             return JointCommitStatus.Rejected;
         if(!HostStackContract.IsMergeCompatible(SmapiItemFingerprint.View(incoming),
             SmapiItemFingerprint.View(targetItem),SmapiBatchHook.VanillaCompatible(targetItem,incoming)))

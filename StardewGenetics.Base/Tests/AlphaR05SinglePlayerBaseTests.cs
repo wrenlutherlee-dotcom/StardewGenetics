@@ -233,10 +233,10 @@ public sealed class AlphaR05SinglePlayerBaseTests
         foreach(var pair in genes)
         {
             var row=Assert.Single(genotypeSection.Rows,item=>item.Label==text.LocusName(pair.Key));
-            Assert.Equal(string.Join("/",pair.Value),row.Value);
+            Assert.Equal(string.Join("/",pair.Value.OrderBy(allele=>allele,StringComparer.Ordinal)),row.Value);
         }
         var customRow=Assert.Single(genotypeSection.Rows,row=>row.Label=="CustomMarker");
-        Assert.Equal(string.Join("/",customAlleles),customRow.Value);
+        Assert.Equal(string.Join("/",customAlleles.OrderBy(allele=>allele,StringComparer.Ordinal)),customRow.Value);
         Assert.Equal(text.PloidyText(ploidy),RowValue(presentation.Detail.Sections,text.Text("material.field.ploidy")));
         Assert.DoesNotContain(presentation.Detail.Sections.SelectMany(section=>section.Rows),
             row=>row.Label==text.Text("material.field.alleles"));
@@ -263,7 +263,7 @@ public sealed class AlphaR05SinglePlayerBaseTests
             EvaluationAuthority.HostAuthoritative,"r05-save");
         Assert.True(detail.Available);
         var structure=Assert.Single(detail.Sections,section=>section.Header==text.Text("variety.section.structure"));
-        Assert.True(CodexPresentation.TryGetActualGenes(record,out var actualGenes));
+        Assert.True(CodexPresentation.TryGetActualGenes(record,out var actualGenes,false));
         foreach(var gene in actualGenes)
         {
             var row=Assert.Single(structure.Rows,item=>item.Label==text.LocusName(gene.LocusId));

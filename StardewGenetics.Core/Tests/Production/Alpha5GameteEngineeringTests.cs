@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Text.Json;
 using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Lineage;
@@ -20,10 +21,10 @@ public sealed class Alpha5GameteEngineeringTests
         internal HostEngineeringTestEnv Env {get;}
         private readonly Dictionary<int,Held> slots=new();
 
-        internal Fixture(Action<IGeneticsHostPolicyRegistry>? configurePolicies=null)
+        internal Fixture(Action<IGeneticsHostPolicyRegistry>? configurePolicies=null,bool includeAutoCrop=false)
         {
             Env=new HostEngineeringTestEnv(configurePolicies:configurePolicies,
-                includeHeat:true,includeGameteItems:true);
+                includeHeat:true,includeGameteItems:true,includeAutoCrop:includeAutoCrop);
         }
 
         internal Held Place(string id,GeneticRecord record,string itemId,int slot,int quantity=1)
@@ -94,6 +95,7 @@ public sealed class Alpha5GameteEngineeringTests
 
         internal Held FindByItem(string itemId)=>slots.Values.Single(item=>item.ItemId==itemId);
         internal Held FindByMaterial(string materialId)=>slots.Values.Single(item=>item.MaterialId==materialId);
+        internal Held FindBySlot(int slot)=>slots[slot];
 
         internal void Commit(HostEngineeringPlan plan)
         {
@@ -503,5 +505,208 @@ public sealed class Alpha5GameteEngineeringTests
             fusedB.Gamete.Outputs.Single().Draft.Material.Genes["Growth"]);
         Assert.Equal(fusedA.Gamete.Outputs.Single().Draft.Material.Ploidy,
             fusedB.Gamete.Outputs.Single().Draft.Material.Ploidy);
+    }
+
+    [Fact]
+    public void DefaultTemplateCropUsesStableDedicatedGameteItemForExtractionEditingAndFusion()
+    {
+        var fixture=new Fixture(includeAutoCrop:true);
+        string species=HostDefaultCropRegistration.SpeciesId(HostEngineeringTestEnv.Owner,"R1AutoSeed");
+        string seedItem="(O)R1AutoSeed";
+        string gameteItem=HostDefaultCropRegistration.GameteQualifiedItemId(HostEngineeringTestEnv.Owner,
+            "R1AutoSeed");
+        Assert.NotEqual(seedItem,gameteItem);
+        Assert.NotEqual("(O)R1AutoHarvest",gameteItem);
+        Assert.StartsWith("(O)"+HostDefaultCropRegistration.AutoGameteItemPrefix,gameteItem,
+            StringComparison.Ordinal);
+        Assert.Equal(gameteItem,HostDefaultCropRegistration.GameteQualifiedItemId(HostEngineeringTestEnv.Owner,
+            "R1AutoSeed"));
+        Assert.Null(fixture.Env.Core.Bindings.Find("stardew",seedItem,MaterialRoles.Gamete));
+        var mapping=Assert.Single(fixture.Env.Core.Bindings.Export().Where(binding=>
+            binding!=null&&binding.AdapterId=="stardew"&&binding.SpeciesId==species&&
+            binding.Role==MaterialRoles.Gamete));
+        Assert.Equal(gameteItem,mapping.ObjectId);
+        Assert.Equal(mapping,new Fixture(includeAutoCrop:true).Env.Core.Bindings.Find("stardew",gameteItem,
+            MaterialRoles.Gamete));
+        var previewItems=HostDefaultCropRegistration.GameteItemsFor(new[]{new HostDefaultCropCandidate(
+            "R1AutoSeed","R1AutoHarvest",true)},fixture.Env.Core.Bindings.Export().Where(binding=>
+                binding.SpeciesId!=species),HostEngineeringTestEnv.Owner);
+        Assert.Equal(gameteItem,Assert.Single(previewItems).QualifiedItemId);
+        var seedA=fixture.Place("auto-seed-a",HostEngineeringTestEnv.Record(fixture.Env.Core,
+            new[]{"A","a"},new[]{"R","r"},new[]{"F","f"},species),seedItem,0);
+        var seedB=fixture.Place("auto-seed-b",HostEngineeringTestEnv.Record(fixture.Env.Core,
+            new[]{"A","a"},new[]{"R","r"},new[]{"F","f"},species),seedItem,1);
+        var extractA=fixture.Plan(fixture.Request("auto-extract-a",HostEngineeringOperation.GameteExtraction,
+            seedA,role:MaterialRoles.Seed));
+        Assert.True(extractA.Prepared,extractA.ErrorCode);
+        var gametePlanA=Assert.Single(extractA.Gamete!.Outputs);
+        Assert.Equal("Gamete",gametePlanA.Payload.Kind);
+        Assert.Equal(gameteItem,gametePlanA.Payload.QualifiedItemId);
+        Assert.Null(extractA.TraceId);
+        fixture.Commit(extractA);
+        var gameteA=fixture.FindBySlot(0);
+        Assert.Equal(gametePlanA.Payload.MaterialId,gameteA.MaterialId);
+        Assert.Equal(gameteItem,gameteA.ItemId);
+        var extractB=fixture.Plan(fixture.Request("auto-extract-b",HostEngineeringOperation.GameteExtraction,
+            seedB,role:MaterialRoles.Seed));
+        Assert.True(extractB.Prepared,extractB.ErrorCode);
+        fixture.Commit(extractB);
+        var gameteB=fixture.FindBySlot(1);
+        Assert.Equal(gameteItem,gameteB.ItemId);
+        var donor=fixture.Place("auto-donor",Fixture.BalancedGamete(HostEngineeringTestEnv.SpeciesAlt,"A","T"),
+            HostEngineeringTestEnv.GameteAltItem,2);
+        var authorize=fixture.Plan(fixture.Request("auto-authorize",
+            HostEngineeringOperation.GameteUnrestriction,donor));
+        Assert.True(authorize.Prepared,authorize.ErrorCode);
+        fixture.Commit(authorize);
+        var authorizedDonor=fixture.FindBySlot(2);
+        var donorB=fixture.Place("auto-donor-b",Fixture.BalancedGamete(HostEngineeringTestEnv.SpeciesAlt,"A","T"),
+            HostEngineeringTestEnv.GameteAltItem,3);
+        var authorizeB=fixture.Plan(fixture.Request("auto-authorize-b",
+            HostEngineeringOperation.GameteUnrestriction,donorB));
+        Assert.True(authorizeB.Prepared,authorizeB.ErrorCode);
+        fixture.Commit(authorizeB);
+        var authorizedDonorB=fixture.FindBySlot(3);
+        var insertA=fixture.Plan(fixture.Request("auto-heat-a",HostEngineeringOperation.LocusInsertion,
+            gameteA,locus:"Heat",copy:0,donorCopy:0,donor:authorizedDonor));
+        Assert.True(insertA.Prepared,insertA.ErrorCode);
+        fixture.Commit(insertA);
+        gameteA=fixture.FindBySlot(0);
+        var insertB=fixture.Plan(fixture.Request("auto-heat-b",HostEngineeringOperation.LocusInsertion,
+            gameteB,locus:"Heat",copy:0,donorCopy:0,donor:authorizedDonorB));
+        Assert.True(insertB.Prepared,insertB.ErrorCode);
+        fixture.Commit(insertB);
+        gameteB=fixture.FindBySlot(1);
+        var fusion=fixture.Plan(fixture.Request("auto-fusion",HostEngineeringOperation.GameteFusion,
+            gameteA,partner:gameteB));
+        Assert.True(fusion.Prepared,fusion.ErrorCode);
+        Assert.Equal(HostGameteViabilityStatus.Viable,fusion.Gamete!.Viability.Status);
+        var childPlan=Assert.Single(fusion.Gamete.Outputs);
+        Assert.Equal("Individual",childPlan.Payload.Kind);
+        Assert.Equal(species,childPlan.Payload.SpeciesId);
+        Assert.Equal(seedItem,childPlan.Payload.QualifiedItemId);
+        fixture.Commit(fusion);
+        var child=fixture.Env.Current().Lifecycle.Find(childPlan.Payload.MaterialId)!;
+        Assert.Equal(GeneticMaterialKind.Individual,child.Record.Material.Kind);
+        Assert.Equal(species,child.Record.Material.Identity.SpeciesId);
+        Assert.Equal(new[]{"T","T"},child.Record.Material.Genes["Heat"]);
+        Assert.True(fixture.Env.Core.Development.Evaluate(child.Record).Viable);
+        Assert.True(new StructureAssessment(fixture.Env.Core.Definitions).Evaluate(child.Record).Complete);
+        Assert.NotNull(child.Record.Lineage);
+        Assert.True(fixture.Env.Current().Lineage.TryGet(child.Record.Lineage!.NodeId!,out var node));
+        Assert.Equal(LineageOperation.Sexual,node!.Operation);
+    }
+
+    [Fact]
+    public void UnpublishedSharedSeedGameteBindingIsRejectedWithoutAutomaticConversion()
+    {
+        var fixture=new Fixture(includeAutoCrop:true);
+        string species=HostDefaultCropRegistration.SpeciesId(HostEngineeringTestEnv.Owner,"R1AutoSeed");
+        string seedItem="(O)R1AutoSeed";
+        string dedicated=HostDefaultCropRegistration.GameteQualifiedItemId(HostEngineeringTestEnv.Owner,
+            "R1AutoSeed");
+        var legacy=fixture.Place("old-shared-seed-gamete",
+            Fixture.BalancedGamete(species,"A"),seedItem,0);
+        var before=fixture.Env.Current().Lifecycle.Find(legacy.MaterialId)!;
+        var plan=fixture.Plan(fixture.Request("old-shared-preview",HostEngineeringOperation.GameteUnrestriction,
+            legacy));
+        Assert.False(plan.Prepared);
+        Assert.NotNull(plan.ErrorCode);
+        var after=fixture.Env.Current().Lifecycle.Find(legacy.MaterialId)!;
+        Assert.Equal(before.Record.MaterialId,after.Record.MaterialId);
+        Assert.Equal(before.Record.Material.Genes["Growth"],after.Record.Material.Genes["Growth"]);
+        Assert.Equal("core.active",after.State);
+        Assert.Null(fixture.Env.Core.Bindings.Find("stardew",seedItem,MaterialRoles.Gamete));
+        Assert.Equal(dedicated,fixture.Env.Core.Bindings.Find("stardew",dedicated,
+            MaterialRoles.Gamete)!.ObjectId);
+        Assert.Equal(legacy.MaterialId,before.Record.MaterialId);
+    }
+
+    [Fact]
+    public void GameteInputsRejectWrongItemsKindsAndUnregisteredPermissions()
+    {
+        var fixture=new Fixture();
+        var wrongItem=fixture.Place("wrong-item",Fixture.BalancedGamete(HostEngineeringTestEnv.SpeciesId,"A"),
+            HostEngineeringTestEnv.SeedItem,0);
+        Assert.Equal(HostGameteErrors.SourceChanged,fixture.Plan(fixture.Request("wrong-item",
+            HostEngineeringOperation.GameteUnrestriction,wrongItem)).ErrorCode);
+        var wrongSpecies=fixture.Place("wrong-species",Fixture.BalancedGamete(HostEngineeringTestEnv.SpeciesId,"A"),
+            HostEngineeringTestEnv.GameteAltItem,1);
+        Assert.Equal(HostGameteErrors.SourceChanged,fixture.Plan(fixture.Request("wrong-species",
+            HostEngineeringOperation.GameteUnrestriction,wrongSpecies)).ErrorCode);
+        var ordinary=fixture.Place("ordinary",HostEngineeringTestEnv.Record(fixture.Env.Core,
+            new[]{"A","a"},new[]{"R","r"},new[]{"F","f"}),HostEngineeringTestEnv.GameteItem,2);
+        Assert.Equal(HostGameteErrors.MaterialType,fixture.Plan(fixture.Request("ordinary",
+            HostEngineeringOperation.GameteUnrestriction,ordinary)).ErrorCode);
+        var invalidPermission=Fixture.BalancedGamete(HostEngineeringTestEnv.SpeciesId,"A") with
+        {
+            Annotations=new GeneticAnnotations
+            {
+                Permissions=Array.AsReadOnly(new[]{"unregistered.test_permission"})
+            }
+        };
+        var invalid=fixture.Place("invalid-permission",invalidPermission,HostEngineeringTestEnv.GameteItem,3);
+        Assert.Equal(HostGameteErrors.InvalidState,fixture.Plan(fixture.Request("invalid-permission",
+            HostEngineeringOperation.GameteUnrestriction,invalid)).ErrorCode);
+        var before=fixture.Env.Raw();
+        Assert.Empty(fixture.Env.Current().EngineeringTraces.ExportSnapshot().Traces);
+        Assert.Equal(0,fixture.Env.Raw().Revision-before.Revision);
+    }
+
+    [Fact]
+    public void GametePreviewGeneticsRespectEachVisibilityBoundary()
+    {
+        var fixture=new Fixture();
+        var heterozygote=Fixture.Gamete(HostEngineeringTestEnv.SpeciesId,2,
+            new ReadOnlyDictionary<int,int>(new Dictionary<int,int>{[1]=2,[2]=2}),
+            new ReadOnlyDictionary<string,IReadOnlyList<string>>(new Dictionary<string,IReadOnlyList<string>>
+            {
+                ["Growth"]=new[]{"a","A"},["Color"]=new[]{"r","R"},["Flavor"]=new[]{"F","f"}
+            }),
+            new ReadOnlyDictionary<string,IReadOnlyList<int>>(new Dictionary<string,IReadOnlyList<int>>
+            {
+                ["Growth"]=new[]{0,1},["Color"]=new[]{0,1},["Flavor"]=new[]{0,1}
+            }));
+        var source=fixture.Place("source",heterozygote,
+            HostEngineeringTestEnv.GameteItem,0);
+        HostEngineeringPlan PlanFor(string requestId,HostEngineeringInfoVisibility visibility)=>
+            fixture.Plan(fixture.Request(requestId,HostEngineeringOperation.GameteUnrestriction,source,
+                visibility:visibility));
+        var full=PlanFor("visibility-full",HostEngineeringInfoVisibility.Full);
+        Assert.True(full.Prepared,full.ErrorCode);
+        var fullPreview=Assert.Single(full.Gamete!.Outputs).Preview;
+        Assert.NotNull(fullPreview.Chromosomes);
+        Assert.NotNull(fullPreview.Genes);
+        Assert.NotNull(fullPreview.CopyIndices);
+        Assert.NotNull(fullPreview.Ploidy);
+        Assert.Equal(new[]{"a","A"},fullPreview.Genes!["Growth"]);
+        Assert.Equal(new[]{0,1},fullPreview.CopyIndices!["Growth"]);
+        Assert.Null(full.TraceId);
+
+        var noStructure=PlanFor("visibility-no-structure",HostEngineeringInfoVisibility.NoChromosomeStructure);
+        Assert.True(noStructure.Prepared,noStructure.ErrorCode);
+        var noStructurePreview=Assert.Single(noStructure.Gamete!.Outputs).Preview;
+        Assert.Null(noStructurePreview.Chromosomes);
+        Assert.NotNull(noStructurePreview.Genes);
+        Assert.Null(noStructurePreview.CopyIndices);
+        Assert.NotNull(noStructurePreview.Ploidy);
+        Assert.Equal(new[]{"A","a"},noStructurePreview.Genes!["Growth"]);
+        Assert.Equal(new[]{"R","r"},noStructurePreview.Genes["Color"]);
+
+        var noAlleles=PlanFor("visibility-no-alleles",HostEngineeringInfoVisibility.NoAlleleDetails);
+        Assert.True(noAlleles.Prepared,noAlleles.ErrorCode);
+        var noAllelesPreview=Assert.Single(noAlleles.Gamete!.Outputs).Preview;
+        Assert.Null(noAllelesPreview.Chromosomes);
+        Assert.Null(noAllelesPreview.Genes);
+        Assert.Null(noAllelesPreview.CopyIndices);
+        Assert.NotNull(noAllelesPreview.Ploidy);
+
+        var speciesOnly=PlanFor("visibility-species",HostEngineeringInfoVisibility.SpeciesOnly);
+        Assert.True(speciesOnly.Prepared,speciesOnly.ErrorCode);
+        var speciesPreview=Assert.Single(speciesOnly.Gamete!.Outputs).Preview;
+        Assert.Null(speciesPreview.Chromosomes);
+        Assert.Null(speciesPreview.Genes);
+        Assert.Null(speciesPreview.CopyIndices);
+        Assert.Null(speciesPreview.Ploidy);
     }
 }

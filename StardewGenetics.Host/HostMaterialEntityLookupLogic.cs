@@ -110,7 +110,7 @@ internal static class HostMaterialEntityLookupLogic
             HostMaterialEntityKind.Plant);
     }
 
-    private static string? ResolveItemRole(SpeciesBindings bindings,string itemId,string speciesId,
+    internal static string? ResolveItemRole(SpeciesBindings bindings,string itemId,string speciesId,
         GeneticMaterialKind kind)
     {
         foreach(var role in ItemRoles)

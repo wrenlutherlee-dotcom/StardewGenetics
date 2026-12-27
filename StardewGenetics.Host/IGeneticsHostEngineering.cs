@@ -134,7 +134,15 @@ public sealed record HostEngineeringResultPreview(
     string? ResourceId = null,
     IReadOnlyList<HostEngineeringChangePreview>? Changes = null,
     string? LocusId = null,
-    string? AlleleId = null);
+    string? AlleleId = null)
+{
+    /// <summary>仅 Full 可见性返回的实际染色体副本计数；其他档位为 null，不得从缺失推断隐藏结构。</summary>
+    public IReadOnlyDictionary<int,int>? Chromosomes {get;init;}
+    /// <summary>仅在允许实际等位基因的可见性档位返回的位点等位基因副本；隐藏时为 null。</summary>
+    public IReadOnlyDictionary<string,IReadOnlyList<string>>? Genes {get;init;}
+    /// <summary>与 Genes 对应的真实副本位置；仅在允许实际等位基因的可见性档位返回。</summary>
+    public IReadOnlyDictionary<string,IReadOnlyList<int>>? CopyIndices {get;init;}
+}
 
 /// <summary>B6.5 工程预览表型预测状态；明确区分权威已知、不可确认的未知与可见性受限。</summary>
 public enum HostEngineeringPhenotypePredictionStatus

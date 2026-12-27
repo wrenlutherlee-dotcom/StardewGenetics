@@ -1,6 +1,9 @@
 using StardewGenetics.Core.Contracts;
+using System.Text.Json;
 using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Engineering;
+using StardewGenetics.Core.History;
+using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Host;
@@ -34,7 +37,9 @@ public sealed class Alpha5GameteWorkbenchTests
                 {
                     "SelectMaterial(this)","SelectPartnerMaterial(this)","SelectOperation(this)",
                     "SelectChromosome(this)","SelectTargetLocus(this)","SelectDonorLocus(this)",
-                    "Preview()","Execute()","ShowPreview","PreviewText"
+                    "Preview()","Execute()","ShowPreview","PreviewText","ShowDonorChromosomeChoices",
+                    "DonorChromosomeChoices","ShowDonorAuthorization","DonorAuthorizationText",
+                    "HasSourceStructure","SourceStructureText","HasSecondStructure","SecondStructureText"
                 })
             Assert.Contains(binding,view,StringComparison.Ordinal);
         Assert.DoesNotContain("EngineeringWorkbench.sml",source,StringComparison.Ordinal);
@@ -60,7 +65,8 @@ public sealed class Alpha5GameteWorkbenchTests
         var parsnip=core.InitialMaterials.Create(BaseOfficialContent.ParsnipSpeciesId);
         var gamete=Gamete(core,parsnip);
         var melon=core.InitialMaterials.Create(BaseOfficialContent.SpeciesIdFor("melon"));
-        var donor=Gamete(core,melon,2);
+        var donor=core.Permissions.Set(Gamete(core,melon,2),GametePermissions.IgnoreSpeciesRestriction,true,
+            "test.authorize");
         env.AddMaterial("0","seed-1",parsnip,"parsnip","seed","(O)472");
         env.AddMaterial("1","gamete-1",gamete,"parsnip","gamete",
             BaseOfficialContent.GameteQualifiedItemId("parsnip"));
@@ -334,5 +340,346 @@ public sealed class Alpha5GameteWorkbenchTests
         Assert.Equal(FusionStatus.IncompatibleSpecies,ordinaryCross.Status);
         Assert.False(core.Definitions.TryGetSchema(new SchemaReference(BaseOfficialContent.GrapeSchemaId,1),out var grapeSchema)&&
             grapeSchema!.Loci.Any(locus=>locus.Id=="Heat"));
+    }
+
+    [Fact]
+    public void ChromosomeInsertionSeparatesTargetDonorChoicesAndShowsAuthorization()
+    {
+        var harness=CreateViewModel(skillLevel:5,difficulty:ResearchDifficulty.Casual);
+        var env=harness.Env;var ops=harness.Ops;var vm=harness.Vm;
+        var target=vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-1");
+        var donor=vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-heat");
+        vm.SelectMaterial(target);
+        vm.SelectOperation(vm.Operations.Single(option=>option.Operation==HostEngineeringOperation.ChromosomeInsertion));
+        vm.SelectPartnerMaterial(donor);
+        Assert.False(vm.ShowParameterPickerHeader);
+        Assert.False(vm.ShowChromosomeChoices);
+        Assert.DoesNotContain(vm.Materials,row=>row.Selected&&row.IsPartner);
+        Assert.Equal(env.Text.Text("gamete.role.target-gamete"),vm.Materials.Single(row=>
+            row.Entry.MaterialId=="gamete-1").RoleLabel);
+        Assert.Equal(env.Text.Text("gamete.role.donor-gamete"),vm.Materials.Single(row=>
+            row.Entry.MaterialId=="gamete-heat").RoleLabel);
+        Assert.True(vm.ShowDonorChromosomeChoices);
+        Assert.NotEmpty(vm.DonorChromosomeChoices);
+        Assert.Equal(env.Text.Text("gamete.selection.donor-authorized"),vm.DonorAuthorizationText);
+        var donorLabel=env.Text.LocusName("Growth");
+        Assert.Contains(vm.DonorChromosomeChoices,row=>row.DisplayLine.Contains(donorLabel,StringComparison.Ordinal));
+        var choice=vm.DonorChromosomeChoices[0];
+        vm.SelectChromosome(choice);
+        Assert.Contains(env.Text.Text("gamete.selection.donor-chromosome").Replace("{0}",
+            choice.ChromosomeNumber.ToString()),vm.SelectionSummaryText);
+        Assert.True(vm.HasSourceStructure);
+        Assert.Contains(env.Text.Text("gamete.structure.target-header"),
+            vm.SourceStructureHeader);
+        Assert.False(string.IsNullOrWhiteSpace(vm.SourceStructureText));
+        vm.Preview();
+        var request=Assert.Single(ops.PreviewRequests);
+        Assert.Equal(choice.ChromosomeNumber,request.ChromosomeNumber);
+        Assert.Equal(choice.CopyPosition,request.DonorCopyPosition);
+        Assert.Equal(-1,request.CopyPosition);
+        Assert.Equal("2",request.Donor?.Slot);
+        Assert.Null(request.Partner);
+
+        var fusion=CreateViewModel(skillLevel:5,difficulty:ResearchDifficulty.Casual);
+        fusion.Vm.SelectMaterial(fusion.Vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-1"));
+        fusion.Vm.SelectOperation(fusion.Vm.Operations.Single(option=>
+            option.Operation==HostEngineeringOperation.GameteFusion));
+        fusion.Vm.SelectPartnerMaterial(fusion.Vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-heat"));
+        Assert.False(fusion.Vm.ShowDonorAuthorization);
+        Assert.Equal(fusion.Env.Text.Text("gamete.role.fusion-partner"),
+            fusion.Vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-heat").RoleLabel);
+        Assert.Equal(fusion.Env.Text.Text("gamete.role.target-gamete"),
+            fusion.Vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-1").RoleLabel);
+    }
+
+    [Fact]
+    public void GameteWorkbenchShowsStructuresAndPreviewGeneticsOnlyWithinVisibility()
+    {
+        var normal=CreateViewModel(skillLevel:5,difficulty:ResearchDifficulty.Normal);
+        normal.Vm.SelectMaterial(normal.Vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-1"));
+        normal.Vm.SelectOperation(normal.Vm.Operations.Single(option=>
+            option.Operation==HostEngineeringOperation.GameteUnrestriction));
+        Assert.True(normal.Vm.HasSourceStructure);
+        Assert.Contains(normal.Env.Text.LocusName("GrowthRate"),normal.Vm.SourceStructureText);
+        Assert.DoesNotContain(normal.Env.Text.Text("engineering.structure.chromosomes.restricted"),
+            normal.Vm.SourceStructureText);
+        normal.Ops.PreviewHandler=request=>GametePreviewWithSecretGenes(request,includeChromosomes:false);
+        normal.Vm.Preview();
+        Assert.Contains("SECRET_ALLELE",normal.Vm.PreviewText);
+        Assert.DoesNotContain(normal.Env.Text.Text("engineering.structure.chromosomes.restricted"),
+            normal.Vm.PreviewText);
+        Assert.DoesNotContain("Copy ",normal.Vm.SourceStructureText,StringComparison.Ordinal);
+        Assert.DoesNotContain("Copy ",normal.Vm.PreviewText,StringComparison.Ordinal);
+
+        var normalBlind=CreateViewModel(skillLevel:10,difficulty:ResearchDifficulty.Normal);
+        normalBlind.Vm.SelectMaterial(normalBlind.Vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-1"));
+        normalBlind.Vm.SelectOperation(normalBlind.Vm.Operations.Single(option=>
+            option.Operation==HostEngineeringOperation.ChromosomeDeletion));
+        Assert.True(normalBlind.Vm.ShowChromosomeChoices);
+        Assert.Equal(normalBlind.Env.Text.Format("gamete.choice.blind-option","1"),
+            normalBlind.Vm.ChromosomeChoices[0].DisplayLine);
+        Assert.All(normalBlind.Vm.ChromosomeChoices,row=>
+        {
+            Assert.DoesNotContain(normalBlind.Env.Text.Format("engineering.structure.chromosome-label","1"),
+                row.DisplayLine,StringComparison.Ordinal);
+            Assert.DoesNotContain("Copy ",row.DisplayLine,StringComparison.Ordinal);
+        });
+        var blindChoice=normalBlind.Vm.ChromosomeChoices[0];
+        normalBlind.Vm.SelectChromosome(blindChoice);
+        Assert.Contains(normalBlind.Env.Text.Text("gamete.selection.chromosome-hidden"),
+            normalBlind.Vm.SelectionSummaryText);
+        Assert.Contains(normalBlind.Env.Text.Text("gamete.selection.copy-hidden"),
+            normalBlind.Vm.SelectionSummaryText);
+        normalBlind.Vm.Preview();
+        var blindRequest=Assert.Single(normalBlind.Ops.PreviewRequests);
+        Assert.Equal(blindChoice.ChromosomeNumber,blindRequest.ChromosomeNumber);
+        Assert.Equal(blindChoice.CopyPosition,blindRequest.CopyPosition);
+
+        var normalLoci=CreateViewModel(skillLevel:10,difficulty:ResearchDifficulty.Normal);
+        normalLoci.Vm.SelectMaterial(normalLoci.Vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-1"));
+        normalLoci.Vm.SelectOperation(normalLoci.Vm.Operations.Single(option=>
+            option.Operation==HostEngineeringOperation.LocusDeletion));
+        Assert.NotEmpty(normalLoci.Vm.TargetLocusChoices);
+        Assert.All(normalLoci.Vm.TargetLocusChoices,row=>
+            Assert.DoesNotContain("Copy ",row.DisplayLine,StringComparison.Ordinal));
+        normalLoci.Vm.SelectTargetLocus(normalLoci.Vm.TargetLocusChoices[0]);
+        Assert.Contains(normalLoci.Env.Text.Text("gamete.selection.copy-hidden"),
+            normalLoci.Vm.SelectionSummaryText);
+        Assert.DoesNotContain(normalLoci.Env.Text.Format("gamete.selection.copy","0"),
+            normalLoci.Vm.SelectionSummaryText,StringComparison.Ordinal);
+
+        var hard=CreateViewModel(skillLevel:5,difficulty:ResearchDifficulty.Hard);
+        hard.Vm.SelectMaterial(hard.Vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-1"));
+        hard.Vm.SelectOperation(hard.Vm.Operations.Single(option=>
+            option.Operation==HostEngineeringOperation.GameteUnrestriction));
+        Assert.True(hard.Vm.HasSourceStructure);
+        Assert.Contains(hard.Env.Text.Text("engineering.structure.loci.restricted"),
+            hard.Vm.SourceStructureText);
+        Assert.DoesNotContain(hard.Env.Text.LocusName("GrowthRate"),hard.Vm.SourceStructureText);
+        hard.Ops.PreviewHandler=request=>GametePreviewWithSecretGenes(request,includeChromosomes:true);
+        hard.Vm.Preview();
+        Assert.DoesNotContain("SECRET_ALLELE",hard.Vm.PreviewText);
+        Assert.DoesNotContain(hard.Env.Text.LocusName("GrowthRate"),hard.Vm.PreviewText);
+
+        var casual=CreateViewModel(skillLevel:5,difficulty:ResearchDifficulty.Casual);
+        casual.Vm.SelectMaterial(casual.Vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-1"));
+        casual.Vm.SelectOperation(casual.Vm.Operations.Single(option=>
+            option.Operation==HostEngineeringOperation.GameteUnrestriction));
+        Assert.Contains(casual.Env.Text.LocusName("GrowthRate"),casual.Vm.SourceStructureText);
+        Assert.Contains(casual.Env.Text.Format("engineering.structure.chromosome-label","1"),
+            casual.Vm.SourceStructureText);
+        casual.Ops.PreviewHandler=request=>GametePreviewWithSecretGenes(request,includeChromosomes:true);
+        casual.Vm.Preview();
+        Assert.Contains("SECRET_ALLELE",casual.Vm.PreviewText);
+    }
+
+    [Fact]
+    public void NormalHidesPhaseOrderingWhileKeepingRealOperationCoordinatesInternal()
+    {
+        var harness=CreateViewModel(skillLevel:10,difficulty:ResearchDifficulty.Normal);
+        var initial=harness.Env.Record("parsnip");
+        var heterozygous=B2TestSupport.WithGenes(initial with
+        {
+            Material=initial.Material with {Kind=GeneticMaterialKind.Gamete}
+        },("GrowthRate",new[]{"a","A"}),("Yield",new[]{"b","B"}));
+        harness.Env.AddMaterial("9","gamete-hetero",heterozygous,"parsnip","gamete",
+            BaseOfficialContent.GameteQualifiedItemId("parsnip"));
+        harness.Source=B64Harness.MakeSource(harness.Env,skillLevel:10,
+            difficulty:ResearchDifficulty.Normal,access:EngineeringWorkbenchAccess.Available,
+            canWrite:true,coreRevision:5);
+        harness.Vm=new GameteEngineeringViewModel(()=>harness.Source,harness.Env.Core.Query,
+            harness.Env.Catalog,BaseBreedingConfig.Default(),harness.Env.Text,harness.Ops,
+            ()=>BaseBreedingConfig.Default());
+        var vm=harness.Vm;
+        vm.SelectMaterial(vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-hetero"));
+        vm.SelectOperation(vm.Operations.Single(option=>
+            option.Operation==HostEngineeringOperation.GameteUnrestriction));
+        string heterozygousLabel=harness.Env.Text.Text("engineering.structure.state.heterozygous");
+        Assert.Contains(string.Concat(heterozygousLabel," (A / a)"),vm.SourceStructureText,
+            StringComparison.Ordinal);
+        Assert.Contains(string.Concat(heterozygousLabel," (B / b)"),vm.SourceStructureText,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(string.Concat(heterozygousLabel," (b / B)"),vm.SourceStructureText,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(string.Concat(heterozygousLabel," (a / A)"),vm.SourceStructureText,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Copy ",vm.SourceStructureText,StringComparison.Ordinal);
+
+        vm.SelectOperation(vm.Operations.Single(option=>
+            option.Operation==HostEngineeringOperation.LocusDeletion));
+        var growthRows=vm.TargetLocusChoices.Where(row=>row.LocusId=="GrowthRate")
+            .OrderBy(row=>row.DisplayLine,StringComparer.Ordinal).ToArray();
+        Assert.Equal(2,growthRows.Length);
+        Assert.Equal(string.Concat(harness.Env.Text.LocusName("GrowthRate")," · A"),
+            growthRows[0].DisplayLine);
+        Assert.Equal(string.Concat(harness.Env.Text.LocusName("GrowthRate")," · a"),
+            growthRows[1].DisplayLine);
+        Assert.All(growthRows,row=>Assert.DoesNotContain("Copy ",row.DisplayLine,StringComparison.Ordinal));
+        Assert.Equal(1,growthRows[0].CopyPosition);
+        Assert.Equal(0,growthRows[1].CopyPosition);
+        vm.SelectTargetLocus(growthRows[0]);
+        Assert.Contains(harness.Env.Text.Text("gamete.selection.copy-hidden"),vm.SelectionSummaryText,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(harness.Env.Text.Format("gamete.selection.copy","1"),
+            vm.SelectionSummaryText,StringComparison.Ordinal);
+    }
+
+    private static HostEngineeringPreviewResult GametePreviewWithSecretGenes(HostEngineeringRequest request,
+        bool includeChromosomes)
+    {
+        var genes=new Dictionary<string,IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            ["GrowthRate"]=Array.AsReadOnly(new[]{"SECRET_ALLELE"})
+        };
+        var copies=new Dictionary<string,IReadOnlyList<int>>(StringComparer.Ordinal)
+        {
+            ["GrowthRate"]=Array.AsReadOnly(new[]{0})
+        };
+        var preview=new HostEngineeringResultPreview("Gamete",BaseOfficialContent.ParsnipSpeciesId,Ploidy:1,
+            ResourceId:BaseOfficialContent.GameteQualifiedItemId("parsnip"))
+        {
+            Chromosomes=includeChromosomes?new Dictionary<int,int>{[1]=1,[2]=1,[3]=1,[4]=1}:null,
+            Genes=genes,
+            CopyIndices=copies
+        };
+        return new HostEngineeringPreviewResult(HostEngineeringPreviewStatus.Available,null,request.Operation,
+            request.ExpectedCoreRevision,GoldBaseCost:100,GoldCost:120,ModificationSurcharge:20,GoldMultiplier:1m,
+            Policies:Array.Empty<HostGameplayPolicyLine>(),ExpectedResult:preview,
+            PlanToken:"plan-token-r1",TargetSlot:new HostEngineeringSlotRef("player","0"))
+        {
+            Results=new[]{preview},
+            Viability=new HostGameteViabilityPrediction(HostGameteViabilityStatus.NotApplicable)
+        };
+    }
+
+    [Fact]
+    public void HostMaterialEligibilityAcceptsGametesForGeneBankAndGameteEditing()
+    {
+        var env=new R03EligibilityEnv((core,save)=>{
+            var parsnip=core.InitialMaterials.Create(BaseOfficialContent.ParsnipSpeciesId);
+            var gamete=core.Segregation.Split(parsnip,new(SegregationMode.SingleGamete,OddSplit.LowerFirst),
+                new Random(7)).Products.Single();
+            Assert.NotNull(save.Lifecycle.Track(gamete with {MaterialId=null},"parsnip-gamete",1,
+                R03EligibilityEnv.InitialTime,"r1-gamete"));
+        });
+        string itemId=BaseOfficialContent.GameteQualifiedItemId("parsnip");
+        var deposit=env.QueryItem(itemId,"parsnip-gamete",1,HostMaterialUse.GeneBankDeposit);
+        Assert.True(deposit.Relevant);
+        Assert.True(deposit.Eligible);
+        Assert.Equal(MaterialRoles.Gamete,deposit.OperationRole);
+        var editing=env.QueryItem(itemId,"parsnip-gamete",1,HostMaterialUse.EngineeringGeneEditing);
+        Assert.True(editing.Eligible);
+        Assert.Equal(MaterialRoles.Gamete,editing.OperationRole);
+    }
+
+    [Fact]
+    public void NewGameteEventObservationsAndStructureFactsReachExistingResearchFlow()
+    {
+        var (core,catalog)=B2TestSupport.LoadOfficial();
+        var parent=core.InitialMaterials.Create(BaseOfficialContent.ParsnipSpeciesId);
+        var record=core.Segregation.Split(parent,new(SegregationMode.SingleGamete,OddSplit.LowerFirst),
+            new Random(7)).Products.Single();
+        var tracked=B2TestSupport.TrackMaterial(core,record,"r1-gamete-out",1,"r1-save");
+        TrackedMaterial? Find(string? id)=>id=="r1-gamete-out"?tracked:null;
+        string payload=System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Kind="gamete",
+            Outputs=new[]{new{MaterialId="r1-gamete-out",Kind="Gamete"}},
+            Plan=new
+            {
+                Changes=new[]
+                {
+                    new{Address=new{AdapterId="stardew.inventory",ContainerId="player:42",SlotId="0"}}
+                }
+            }
+        });
+        var state=new CodexSaveState();
+        var session=new CodexSession();
+        session.LoadHost(state,true,"r1-save");
+        var knowledge=CodexKnowledgeEvents.ProcessDetailed(session,catalog,core.Query,Find,
+            CodexKnowledgeEvents.GameteEngineeringEventType,"r1-gamete-out",payload);
+        Assert.True(knowledge.Changed);
+        Assert.Contains(knowledge.ResearchFacts,fact=>fact.Kind==ResearchKind.Species);
+        var input=ProgressionEventReader.Read(CodexKnowledgeEvents.GameteEngineeringEventType,"r1-gamete-out",
+            payload,"r1-tx",0,"42",10,10,knowledge,Find,catalog,core.Query,null);
+        Assert.NotNull(input);
+        Assert.Contains(input!.Facts,fact=>fact.Kind==ResearchKind.Structure);
+        Assert.Null(input.Practice);
+        Assert.False(CodexKnowledgeEvents.TryParseGameteEngineeringOutputIds(
+            JsonSerializer.Serialize(new{Kinds="other",Outputs=new[]{new{MaterialId="x"}}}),out _));
+        Assert.False(CodexKnowledgeEvents.TryParseGameteEngineeringOutputIds(
+            JsonSerializer.Serialize(new{Kind="gamete",Outputs=new[]{new{MaterialId="x"},new{MaterialId="x"}}}),out _));
+    }
+
+    [Fact]
+    public void LegacyCarrierMessagesAndMaterialPathsReflectCurrentPlayableBoundary()
+    {
+        var english=B2TestSupport.FileTranslator("default.json");
+        var chinese=B2TestSupport.FileTranslator("zh.json");
+        Assert.Contains("Legacy",english("item.blank_carrier.description")??"",StringComparison.Ordinal);
+        Assert.Contains("Legacy",english("item.loaded_carrier.description")??"",StringComparison.Ordinal);
+        Assert.Contains("历史",chinese("item.blank_carrier.description")??"",StringComparison.Ordinal);
+        Assert.Contains("旧版",chinese("item.loaded_carrier.description")??"",StringComparison.Ordinal);
+        string recipe=EngineeringContent.BuildBlankCarrierRecipe(null,"Blank Genetic Carrier",out _);
+        Assert.Contains(BaseOfficialContent.BlankCarrierRecipeId,recipe,StringComparison.Ordinal);
+        string root=B2TestSupport.RepoRoot();
+        string mod=File.ReadAllText(Path.Combine(root,"StardewGenetics.Base","ModEntry.cs"));
+        Assert.Contains("OpenGameteEngineeringWorkbench",mod,StringComparison.Ordinal);
+        Assert.DoesNotContain("engineeringRuntime.CreateViewModel()",mod,StringComparison.Ordinal);
+        string workbench=File.ReadAllText(Path.Combine(root,"StardewGenetics.Base","Gameplay","WorkbenchContent.cs"));
+        Assert.DoesNotContain("SyncRecipeKnowledge(player,BaseOfficialContent.BlankCarrierRecipeId",workbench,
+            StringComparison.Ordinal);
+        Assert.Contains("recipes[BaseOfficialContent.BlankCarrierRecipeId]=blankRecipe;",workbench,
+            StringComparison.Ordinal);
+        Assert.Contains("SyncRecipeKnowledge(player,BaseOfficialContent.GeneWorkbenchRecipeId",workbench,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("BaseOfficialContent.BlankCarrierRecipeId",mod,StringComparison.Ordinal);
+        foreach(string file in new[]
+                {
+                    "SmapiPlayerInventoryPreparation.cs","SmapiGeneticItemFactory.cs",
+                    "HostJointTransactionExecutor.cs","SmapiGroundSlotMutation.cs"
+                })
+        {
+            string source=File.ReadAllText(Path.Combine(root,"StardewGenetics.Host",file));
+            Assert.Contains("GeneticMaterialKind.Gamete",source,StringComparison.Ordinal);
+            Assert.DoesNotContain("Kind!=StardewGenetics.Core.Contracts.GeneticMaterialKind.Individual",source,
+                StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void LegacyCarrierRecipeIsNoLongerGrantedButDefinitionAndLearnedKnowledgeRemain()
+    {
+        string recipe=EngineeringContent.BuildBlankCarrierRecipe(null,"Blank Genetic Carrier",out _);
+        Assert.Contains(BaseOfficialContent.BlankCarrierRecipeId,recipe,StringComparison.Ordinal);
+        string root=B2TestSupport.RepoRoot();
+        string workbench=File.ReadAllText(Path.Combine(root,"StardewGenetics.Base","Gameplay",
+            "WorkbenchContent.cs"));
+        int syncStart=workbench.IndexOf("internal static bool EnsureGeneEngineeringRecipesUnlocked(",
+            StringComparison.Ordinal);
+        Assert.True(syncStart>=0);
+        int syncOpen=workbench.IndexOf('{',syncStart);
+        int syncDepth=0,syncEnd=-1;
+        for(int i=syncOpen;i>=0&&i<workbench.Length;i++)
+        {
+            if(workbench[i]=='{')syncDepth++;
+            else if(workbench[i]=='}'&&--syncDepth==0){syncEnd=i+1;break;}
+        }
+        Assert.True(syncEnd>syncStart);
+        string syncBody=workbench[syncStart..syncEnd];
+        Assert.DoesNotContain("BlankCarrierRecipeId",syncBody,StringComparison.Ordinal);
+        Assert.Contains("GeneWorkbenchRecipeId",syncBody,StringComparison.Ordinal);
+        Assert.Contains("recipes[BaseOfficialContent.BlankCarrierRecipeId]=blankRecipe;",workbench,
+            StringComparison.Ordinal);
+
+        string mod=File.ReadAllText(Path.Combine(root,"StardewGenetics.Base","ModEntry.cs"));
+        int checkStart=mod.IndexOf("private void EnsureGeneEngineeringRecipesUnlocked(bool force=false)",
+            StringComparison.Ordinal);
+        Assert.True(checkStart>=0);
+        int checkEnd=mod.IndexOf("private void FailInitialization",checkStart,StringComparison.Ordinal);
+        Assert.True(checkEnd>checkStart);
+        string checkBody=mod[checkStart..checkEnd];
+        Assert.DoesNotContain("BlankCarrierRecipeId",checkBody,StringComparison.Ordinal);
+        Assert.Contains("GeneWorkbenchRecipeId",checkBody,StringComparison.Ordinal);
     }
 }

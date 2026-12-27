@@ -473,7 +473,9 @@ public sealed class AlphaR05R2ConvergenceTests
         Assert.Contains("MergePolicy",executor,StringComparison.Ordinal);
         Assert.Contains("string.Equals(sourceFamily,targetRecord?.Lineage?.FamilyId",executor,StringComparison.Ordinal);
         string preparationFile=ReadHost("SmapiPlayerInventoryPreparation.cs");
-        Assert.Contains("HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,old.QualifiedItemId)",
+        Assert.Contains("HostMaterialEntityLookupLogic.ResolveItem(observed.Binding,old.QualifiedItemId",
+            preparationFile,StringComparison.Ordinal);
+        Assert.Contains("HostMaterialEntityLookupLogic.ResolveItem(afterBinding,old.QualifiedItemId",
             preparationFile,StringComparison.Ordinal);
         string factory=ReadHost("SmapiGeneticItemFactory.cs");
         Assert.Contains("HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,source.QualifiedItemId)",
