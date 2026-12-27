@@ -654,6 +654,32 @@ public sealed class Alpha5GameteEngineeringTests
     }
 
     [Fact]
+    public void NonBalancedGameteUsesEachChromosomeCopyCountForLegalAndIllegalOperations()
+    {
+        var fixture=new Fixture();
+        var unbalanced=Fixture.Gamete(HostEngineeringTestEnv.SpeciesId,1,
+            new ReadOnlyDictionary<int,int>(new Dictionary<int,int>{[1]=2,[2]=1}),
+            new ReadOnlyDictionary<string,IReadOnlyList<string>>(new Dictionary<string,IReadOnlyList<string>>
+            {
+                ["Growth"]=new[]{"A","a"},["Color"]=new[]{"R"},["Flavor"]=new[]{"F"}
+            }),
+            new ReadOnlyDictionary<string,IReadOnlyList<int>>(new Dictionary<string,IReadOnlyList<int>>
+            {
+                ["Growth"]=new[]{0,1},["Color"]=new[]{0},["Flavor"]=new[]{0}
+            }),unrestricted:true);
+        var source=fixture.Place("nonbalanced-gamete",unbalanced,HostEngineeringTestEnv.GameteItem,0);
+        var legal=fixture.Plan(fixture.Request("nonbalanced-legal-delete",HostEngineeringOperation.ChromosomeDeletion,
+            source,chromosome:1,copy:1));
+        Assert.True(legal.Prepared,legal.ErrorCode);
+        Assert.False(fixture.Plan(fixture.Request("nonbalanced-invalid-cell",
+            HostEngineeringOperation.ChromosomeDeletion,source,chromosome:2,copy:1)).Prepared);
+        Assert.False(fixture.Plan(fixture.Request("nonbalanced-invalid-copy",
+            HostEngineeringOperation.ChromosomeDeletion,source,chromosome:1,copy:2)).Prepared);
+        Assert.False(fixture.Plan(fixture.Request("nonbalanced-missing-chromosome",
+            HostEngineeringOperation.ChromosomeDeletion,source,chromosome:3,copy:0)).Prepared);
+    }
+
+    [Fact]
     public void GametePreviewGeneticsRespectEachVisibilityBoundary()
     {
         var fixture=new Fixture();

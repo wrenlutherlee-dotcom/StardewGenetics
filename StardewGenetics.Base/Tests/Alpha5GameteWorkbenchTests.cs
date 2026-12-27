@@ -49,6 +49,23 @@ public sealed class Alpha5GameteWorkbenchTests
         core.Segregation.Split(parent,new(SegregationMode.SingleGamete,OddSplit.LowerFirst),
             new Random(seed)).Products.Single();
 
+    private static GeneticRecord NonBalancedGamete(GeneticsCore core)
+    {
+        var initial=core.InitialMaterials.Create(BaseOfficialContent.ParsnipSpeciesId);
+        var schema=core.Query.GetCatalog().Schemas.Single(item=>item.Identity==initial.Material.Identity.Schema);
+        var chromosomesByLocus=schema.Loci.ToDictionary(item=>item.Id,item=>item.Chromosome,StringComparer.Ordinal);
+        var genes=initial.Material.Genes.Where(pair=>pair.Value.Count>0&&
+                chromosomesByLocus.TryGetValue(pair.Key,out int chromosome)&&chromosome!=3)
+            .ToDictionary(pair=>pair.Key,pair=>(IReadOnlyList<string>)new[]{pair.Value[0]},StringComparer.Ordinal);
+        var copyIndices=genes.Keys.ToDictionary(locus=>locus,
+            locus=>(IReadOnlyList<int>)new[]{0},StringComparer.Ordinal);
+        return initial with
+        {
+            Material=new GeneticMaterial(initial.Material.Identity,GeneticMaterialKind.Gamete,1,
+                new Dictionary<int,int>{[1]=2,[2]=1,[3]=0,[4]=1,[5]=1},genes){CopyIndices=copyIndices}
+        };
+    }
+
     private sealed class GameteVmHarness
     {
         internal B64Env Env {get;init;}=null!;
@@ -522,6 +539,111 @@ public sealed class Alpha5GameteWorkbenchTests
             StringComparison.Ordinal);
         Assert.DoesNotContain(harness.Env.Text.Format("gamete.selection.copy","1"),
             vm.SelectionSummaryText,StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Normal")]
+    [InlineData("Casual")]
+    public void NonBalancedGameteChromosomeChoicesUseActualPerChromosomeCopyPositions(
+        string difficultyName)
+    {
+        ResearchDifficulty difficulty=difficultyName=="Casual"?ResearchDifficulty.Casual:ResearchDifficulty.Normal;
+        var harness=CreateViewModel(skillLevel:10,difficulty:difficulty);
+        var record=NonBalancedGamete(harness.Env.Core);
+        harness.Env.AddMaterial("9","gamete-unbalanced",record,"parsnip","gamete",
+            BaseOfficialContent.GameteQualifiedItemId("parsnip"));
+        harness.Source=B64Harness.MakeSource(harness.Env,skillLevel:10,difficulty:difficulty,
+            access:EngineeringWorkbenchAccess.Available,canWrite:true,coreRevision:5);
+        harness.Vm=new GameteEngineeringViewModel(()=>harness.Source,harness.Env.Core.Query,
+            harness.Env.Catalog,BaseBreedingConfig.Default(),harness.Env.Text,harness.Ops,
+            ()=>BaseBreedingConfig.Default());
+        var vm=harness.Vm;
+        vm.SelectMaterial(vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-unbalanced"));
+        vm.SelectOperation(vm.Operations.Single(option=>
+            option.Operation==HostEngineeringOperation.ChromosomeDeletion));
+        var expected=record.Material.Chromosomes.OrderBy(pair=>pair.Key).SelectMany(pair=>
+                Enumerable.Range(0,pair.Value).Select(index=>(pair.Key,index)))
+            .OrderBy(pair=>pair.Key).ThenBy(pair=>pair.Item2).ToArray();
+        var actual=vm.ChromosomeChoices.Select(row=>(row.ChromosomeNumber,row.CopyPosition))
+            .OrderBy(pair=>pair.ChromosomeNumber).ThenBy(pair=>pair.CopyPosition).ToArray();
+        Assert.Equal(expected,actual);
+        Assert.DoesNotContain(actual,pair=>pair.ChromosomeNumber==3);
+        Assert.Contains(actual,pair=>pair.ChromosomeNumber==1&&pair.CopyPosition==1);
+        if(difficulty==ResearchDifficulty.Normal)
+        {
+            Assert.All(vm.ChromosomeChoices,row=>
+            {
+                Assert.DoesNotContain(harness.Env.Text.Format("engineering.structure.chromosome-label",
+                    row.ChromosomeNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    row.DisplayLine,StringComparison.Ordinal);
+                Assert.DoesNotContain("Copy ",row.DisplayLine,StringComparison.Ordinal);
+            });
+        }
+        var legal=vm.ChromosomeChoices.Single(row=>row.ChromosomeNumber==1&&row.CopyPosition==1);
+        vm.SelectChromosome(legal);
+        if(difficulty==ResearchDifficulty.Normal)
+        {
+            Assert.Contains(harness.Env.Text.Text("gamete.selection.chromosome-hidden"),
+                vm.SelectionSummaryText,StringComparison.Ordinal);
+            Assert.Contains(harness.Env.Text.Text("gamete.selection.copy-hidden"),
+                vm.SelectionSummaryText,StringComparison.Ordinal);
+            Assert.DoesNotContain(harness.Env.Text.Format("gamete.selection.chromosome","1"),
+                vm.SelectionSummaryText,StringComparison.Ordinal);
+        }
+        vm.Preview();
+        var request=Assert.Single(harness.Ops.PreviewRequests);
+        Assert.Equal(HostEngineeringOperation.ChromosomeDeletion,request.Operation);
+        Assert.Equal(1,request.ChromosomeNumber);
+        Assert.Equal(1,request.CopyPosition);
+    }
+
+    [Fact]
+    public void NonBalancedGameteInsertionTargetsUseRealCopiesWithoutDisplayingThemAtNormal()
+    {
+        var harness=CreateViewModel(skillLevel:10,difficulty:ResearchDifficulty.Normal);
+        var record=NonBalancedGamete(harness.Env.Core);
+        harness.Env.AddMaterial("9","gamete-unbalanced",record,"parsnip","gamete",
+            BaseOfficialContent.GameteQualifiedItemId("parsnip"));
+        harness.Source=B64Harness.MakeSource(harness.Env,skillLevel:10,difficulty:ResearchDifficulty.Normal,
+            access:EngineeringWorkbenchAccess.Available,canWrite:true,coreRevision:5);
+        harness.Vm=new GameteEngineeringViewModel(()=>harness.Source,harness.Env.Core.Query,
+            harness.Env.Catalog,BaseBreedingConfig.Default(),harness.Env.Text,harness.Ops,
+            ()=>BaseBreedingConfig.Default());
+        var vm=harness.Vm;
+        vm.SelectMaterial(vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-unbalanced"));
+        vm.SelectOperation(vm.Operations.Single(option=>
+            option.Operation==HostEngineeringOperation.LocusInsertion));
+        var donorRow=vm.Materials.Single(row=>row.Entry.MaterialId=="gamete-heat");
+        vm.SelectPartnerMaterial(donorRow);
+        var schema=harness.Env.Catalog.Schemas.Single(item=>item.Identity==record.Material.Identity.Schema);
+        var chromosomesByLocus=schema.Loci.ToDictionary(item=>item.Id,item=>item.Chromosome,StringComparer.Ordinal);
+        var presentChromosomeOne=record.Material.Genes.Keys
+            .Where(id=>chromosomesByLocus[id]==1).ToArray();
+        Assert.NotEmpty(presentChromosomeOne);
+        foreach(string locusId in presentChromosomeOne)
+        {
+            var target=Assert.Single(vm.TargetLocusChoices,row=>row.LocusId==locusId);
+            Assert.Equal(1,target.CopyPosition);
+            Assert.DoesNotContain("Copy ",target.DisplayLine,StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain(vm.TargetLocusChoices,row=>chromosomesByLocus[row.LocusId]==3);
+        var donorRecord=donorRow.Entry.Tracked?.Record;
+        Assert.NotNull(donorRecord);
+        string common=presentChromosomeOne.First(id=>donorRecord!.Material.Genes.ContainsKey(id));
+        var targetRow=vm.TargetLocusChoices.Single(row=>row.LocusId==common);
+        vm.SelectTargetLocus(targetRow);
+        Assert.Contains(harness.Env.Text.Text("gamete.selection.copy-hidden"),
+            vm.SelectionSummaryText,StringComparison.Ordinal);
+        Assert.DoesNotContain(harness.Env.Text.Format("gamete.selection.copy","1"),
+            vm.SelectionSummaryText,StringComparison.Ordinal);
+        var donorChoice=vm.DonorLocusChoices.First(row=>row.LocusId==common);
+        vm.SelectDonorLocus(donorChoice);
+        vm.Preview();
+        var request=Assert.Single(harness.Ops.PreviewRequests);
+        Assert.Equal(HostEngineeringOperation.LocusInsertion,request.Operation);
+        Assert.Equal(common,request.LocusId);
+        Assert.Equal(1,request.CopyPosition);
+        Assert.Equal(donorChoice.CopyPosition,request.DonorCopyPosition);
     }
 
     private static HostEngineeringPreviewResult GametePreviewWithSecretGenes(HostEngineeringRequest request,

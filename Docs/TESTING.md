@@ -1,5 +1,13 @@
 # 测试与验收
 
+> **Alpha.5-B-R1 最终定向修复验证记录（2026-12-27，自动化候选；实机未验收；未暂存/提交/推送/发布）**
+>
+> - **基线与范围**：分支 `feature/core-extraction-opencode`，起始 HEAD `8aa034844a4f37ef2fe2ea5cd5a4d82c08ef4044`，开始工作区干净。本轮只修两个经独立源码审查确认的问题：物理遗传材料拆分 current/candidate 回归，以及非平衡配子的工程选项错误使用整体倍性；未改核心拆分算法、事务架构、遗传模板、技能门槛、存档格式或费用。既有 16 项历史失败（Production 6、Base 10）不在范围内。
+> - **拆分回归与验证**：新增纯 Host 规则 `HostGeneticSplitRules.Validate`，`SmapiGeneticItemFactory.CreateSplit` 现在同时接收并传递 `current`、`candidate`；`SmapiPlayerInventoryPreparation.Prepare` 的拆分分支调用也传入两者。current 校验原始来源的活动状态、绑定/物品角色、物种、真实材料类型（Individual/Gamete）和拆分前数量；candidate 校验来源剩余材料、新拆分材料及 `剩余+拆分=原始` 数量守恒。校验还要求 current 来源记录与 candidate 剩余记录完全一致、candidate 新记录等于来源记录仅替换 MaterialId（通过 `RequestFingerprint` 保留基因、相位、Lineage、Annotations/Permissions 等），并保留原物品指纹、Quality、ModData 及 `TryBind`/Host 既有事务前置检查。新增测试使用真实生命周期拆分（current=拆分前7，candidate 剩余5+新2）覆盖普通遗传种子、收获物、完整 Gamete 成功，及错误数量/状态/映射、来源或输出被篡改时拒绝。
+> - **非平衡配子与验证**：`GameteEngineeringViewModel.BuildChromosomeRows` 在 Full 与 Normal 受限盲选路径均按 `Material.Chromosomes` 的逐染色体真实副本数（缺失条目按 Core 约定回退 Ploidy）生成合法内部 `ChromosomeNumber`/`CopyPosition`，跳过 0 副本；`BuildTargetLocusRows` 的 LocusInsertion 按位点所在染色体的真实副本数，用真实 `CopyPositions` 计算空位，跳过 0 副本或无法确认相位的已存在位点；其余位点行继续使用真实副本位置。Nonbalanced 测试来自合法结构：5 条染色体副本数为 `{1:2, 2:1, 3:0, 4:1, 5:1}`、Ploidy=1；旧代码用 Ploidy 生成缺 1号副本2、多出3号副本0的行。Normal 仍只显示通用盲选标签并隐藏选择摘要中的坐标，内部 Host 请求发送实际合法坐标；Casual 显示真实行。Host 规划测试确认副本 1 的合法删除可 Prepared，超出实际副本数、2号染色体越界或不存在染色体 3 的请求被拒绝。新增测试 10 项用例：Production +7（拆分规则 6 + Host 非平衡 1），Base +3（染色体选择 Normal/Casual 两个理论用例 + 插入目标 Normal 1 个）。
+> - **最终实际结果**：Production Tests **1351 项，1345 通过、6 失败、0 跳过**；Base Tests **542 项，532 通过、10 失败、0 跳过**；失败集合仍与 8aa0348 的 16 项历史失败相同。Release Solution Rebuild 0 错误，保留 2 个既有 MSB3277 依赖警告组；Production 测试工程保留 3 个既有编译警告，Base 测试工程无警告；`git diff --check` 退出码 0。中英文 JSON/SML 本轮未改，仍为 1689 键对称。
+> - **未实机验证**：真实游戏背包拖拽拆分时 `CreateSplit` 对 SMAPI `Item`/ModData 的完整实例路径、Host 物品写入和保存重放仍待用户复验；纯规则测试证明 current/candidate 校验和状态守恒，不替代真实游戏集成验收。
+
 > **Alpha.5-B-R1 定向修复验证记录（2026-12-27，自动化候选；实机验收未执行；未暂存/提交/推送/发布）**
 >
 > - **基线与 Git**：审查/当前 HEAD `a74042307906e6677ffccfad877f8a8cd65e1f2e`，分支 `feature/core-extraction-opencode`，开始工作区干净；最终改动全部为未暂存工作区，未改 master、未查询 Actions、未发布/创建后续阶段。基线沿用 a740 已提交的 Production **1335 项，1329 通过、6 失败**、Base **532 项，522 通过、10 失败**；R1 初稿后按用户三项修订完成最终验证：Production **1344 项，1338 通过、6 失败、0 跳过**，Base **539 项，529 通过、10 失败、0 跳过**。两套失败集合仍与 a740 的 16 项历史失败逐项相同；R1 累计新增 16 个自动化用例（Production +9、Base +7），另同步更新既有断言以匹配更严格的物证/可见性/历史说明要求，未删除或跳过测试。

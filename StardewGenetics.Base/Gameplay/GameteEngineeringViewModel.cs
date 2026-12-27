@@ -749,7 +749,9 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
         int ordinal=1;
         foreach(var chromosome in schema.Chromosomes.OrderBy(item=>item.Number))
         {
-            int copies=ShowPloidy?record.Material.Ploidy:0;
+            // 每染色体真实副本数；不能以整体倍性代替（非平衡配子可能为 0/1/2 等不同值）。
+            int copies=ShowPloidy?(record.Material.Chromosomes.TryGetValue(chromosome.Number,out int explicitCopies)
+                ?explicitCopies:record.Material.Ploidy):0;
             if(copies<=0)continue;
             for(int index=0;index<copies;index++)
             {
@@ -781,11 +783,16 @@ internal sealed class GameteEngineeringViewModel : ObservableObject
             {
                 bool present=record.Material.Genes.TryGetValue(locus.Id,out var copies)&&copies!=null&&copies.Count>0;
                 var positions=new HashSet<int>();
-                if(present&&CopyPositions.TryGet(record.Material,locus.Id,locus.Chromosome,out var existingPositions))
+                if(present)
+                {
+                    // 已存在位点必须给出完整且一致的副本位置；未知相位不能猜一个“空位”交给操作。
+                    if(copies==null||!CopyPositions.TryGet(record.Material,locus.Id,locus.Chromosome,
+                        out var existingPositions)||existingPositions.Count!=copies.Count)continue;
                     foreach(int position in existingPositions)positions.Add(position);
-                int copiesAvailable=ShowStructure
-                    ?record.Material.Chromosomes.GetValueOrDefault(locus.Chromosome,record.Material.Ploidy)
-                    :record.Material.Ploidy;
+                }
+                int copiesAvailable=record.Material.Chromosomes.GetValueOrDefault(locus.Chromosome,
+                    record.Material.Ploidy);
+                if(copiesAvailable<=0)continue;
                 if(!ShowStructure)
                 {
                     int available=-1;

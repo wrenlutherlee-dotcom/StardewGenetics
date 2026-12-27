@@ -1,5 +1,19 @@
 # 更新日志
 
+## Unreleased — Alpha.5-B-R1 final targeted fixes (2026-12-27, automation candidate; no version bump, release, staging, commit or push)
+
+### English
+
+- Baseline `8aa034844a4f37ef2fe2ea5cd5a4d82c08ef4044`; only two independently confirmed defects were changed. Physical split now validates separate states: `HostGeneticSplitRules.Validate` uses `current` for the original item binding/role/species/Individual-or-complete-Gamete kind/active state/pre-split quantity, and `candidate` for remaining source, new output and quantity conservation. It also preserves the full genetic-record fingerprint (genetic identity, phase, lineage, annotations/permissions; only MaterialId changes) and the existing item fingerprint/Quality/ModData/TryBind safety checks. `SmapiGeneticItemFactory.CreateSplit` and `SmapiPlayerInventoryPreparation.Prepare` now pass both lookups; the old comparison of candidate remaining quantity to the original physical stack is removed. No core split algorithm or transaction architecture changed.
+- Non-balanced gamete workbench choices now use each chromosome's real `Material.Chromosomes` copy count in both Full and Normal blind paths (with the Core Ploidy fallback only for missing entries), and LocusInsertion uses the locus chromosome's real count plus real `CopyPositions`, skipping zero-copy chromosomes and existing loci with unknown positions. Normal still shows only opaque blind labels and hidden-coordinate summaries; real `ChromosomeNumber`/`CopyPosition` values remain internal Host parameters. Legal deletion of an actual copy succeeds in Host planning; copy/chromosome indices outside the real counts are rejected. Genetic rules, skill gates, saves and fees are unchanged.
+- Verification: Production Tests 1351 total (1345 passed, 6 failed); Base Tests 542 total (532 passed, 10 failed); the same 16 historical failures remain and are out of scope. 10 new test cases cover real lifecycle seed/harvest/complete-Gamete split success and invalid-state rejection, plus non-balanced gamete chromosome/locus choices (Normal and Casual) and legal/illegal Host operations. Release build and diff results are recorded in TESTING.md. Real SMAPI inventory/Item/ModData split execution remains for in-game verification.
+
+### 简体中文
+
+- 基线 `8aa034844a4f37ef2fe2ea5cd5a4d82c08ef4044`，仅修复两个经独立确认的问题。物理拆分改为双状态校验：`HostGeneticSplitRules.Validate` 用 `current` 校验原始物品绑定/角色/物种/Individual 或完整 Gamete 材料类型/活动状态/拆分前数量，用 `candidate` 校验剩余来源、新产物和数量守恒；同时以完整遗传记录指纹保留遗传身份、相位、家系、Annotations/权限（仅 MaterialId 改变），保留原物品指纹、Quality、ModData 与 TryBind 安全校验。`SmapiGeneticItemFactory.CreateSplit` 与 `SmapiPlayerInventoryPreparation.Prepare` 现同时传入 current/candidate，移除了用 candidate 剩余数量与原始物理堆叠比较的错误。未改 Core 拆分算法或事务架构。
+- 非平衡配子工作台的 `BuildChromosomeRows`（Full 与 Normal 盲选）现按 `Material.Chromosomes` 的每染色体真实副本数生成（仅缺失条目按 Core 约定回退 Ploidy）；`BuildTargetLocusRows` 的 LocusInsertion 同样按位点所在染色体的真实数量与真实 `CopyPositions` 计算合法空位，跳过 0 副本及无法确认相位的已存在位点。Normal 仍只显示无真实编号/坐标的通用盲选标签和隐藏坐标摘要，真实 `ChromosomeNumber`/`CopyPosition` 仅保留为内部 Host 参数。Host 规划测试确认合法实际副本删除可 Prepared，超出实际副本数或不存在的染色体请求被拒绝。未改遗传规则、技能门槛、存档格式和费用。
+- 验证：Production Tests 共 1351 项（1345 通过、6 失败）；Base Tests 共 542 项（532 通过、10 失败）；仍为原有 16 项历史失败，不在本轮范围。新增 10 项测试用例，覆盖真实生命周期的种子/收获物/完整 Gamete 拆分成功及非法状态拒绝，以及非平衡配子 Normal/Casual 染色体与位点选择、Host 合法/非法操作。Release 构建与差异结果见 TESTING.md。真实 SMAPI 背包/Item/ModData 拆分执行仍待实机验收。
+
 ## Unreleased — Alpha.5-B-R1 targeted fixes (2026-12-27, automation candidate; no version bump, release, staging, commit or push)
 
 ### English

@@ -206,7 +206,8 @@ internal static class SmapiPlayerInventoryPreparation
                 else
                 {
                     if(splitSourceItem!=null)
-                        replacement=SmapiGeneticItemFactory.CreateSplit(splitSourceItem,saveId,change.After,bindings,candidate);
+                        replacement=SmapiGeneticItemFactory.CreateSplit(splitSourceItem,saveId,change.After,bindings,
+                            current,candidate);
                     else
                     {
                         var id=outputItemId(change);

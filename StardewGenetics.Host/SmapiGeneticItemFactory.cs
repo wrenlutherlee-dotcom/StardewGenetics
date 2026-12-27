@@ -17,30 +17,22 @@ internal static class SmapiGeneticItemFactory
         =>item.GetType()==typeof(StardewValley.Object)||item.GetType()==typeof(ColoredObject);
 
     internal static Item? CreateSplit(Item source,string saveId,GeneticInventorySlot output,
-        SpeciesBindings bindings,Func<string,TrackedMaterial?> find)
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> current,Func<string,TrackedMaterial?> candidate)
     {
-        if(!Context.IsMainPlayer||!SupportsBatchItem(source)||output.Quantity<=0||
+        if(!Context.IsMainPlayer||!SupportsBatchItem(source)||output==null||output.Quantity<=0||
             output.Quantity>=source.Stack||!source.modData.ContainsKey(SmapiMaterialBinding.Key))return null;
         int originalQuantity=source.Stack;
         string original=SmapiItemFingerprint.Compute(source);
         string stable=SmapiItemFingerprint.Compute(source,true);
         string? species=HostMaterialEntityLookupLogic.ResolvePhysicalItemSpecies(bindings,source.QualifiedItemId);
-        var material=find(output.MaterialId);
-        if(string.IsNullOrWhiteSpace(species)||material==null||
-            material.Record.MaterialId!=output.MaterialId||material.State!="core.active"||
-            material.Quantity!=output.Quantity||
-            material.Record.Material.Kind is not (GeneticMaterialKind.Individual or GeneticMaterialKind.Gamete)||
-            material.Record.Material.Identity.SpeciesId!=species||
-            HostMaterialEntityLookupLogic.ResolveItemRole(bindings,source.QualifiedItemId,species,
-                material.Record.Material.Kind)==null)return null;
-        var kind=material.Record.Material.Kind;
         if(!source.modData.TryGetValue(SmapiMaterialBinding.Key,out var sourceRaw)||
             !MaterialBindingCodec.TryDecode(sourceRaw,out var sourceBinding)||sourceBinding==null)
             return null;
-        var sourceMaterial=find(sourceBinding.MaterialId);
-        if(sourceMaterial==null||sourceMaterial.State!="core.active"||
-            sourceMaterial.Quantity!=source.Stack||
-            sourceMaterial.Record.Material.Kind!=kind)return null;
+        if(string.IsNullOrWhiteSpace(species))return null;
+        var validation=HostGeneticSplitRules.Validate(saveId,sourceBinding.MaterialId,source.QualifiedItemId,
+            species,originalQuantity,output,bindings,current,candidate);
+        if(validation==null)return null;
+        var kind=validation.Kind;
         var item=source.getOne();
         if(item==null||ReferenceEquals(item,source)||item.GetType()!=source.GetType()||
             ReferenceEquals(item.modData,source.modData)||
@@ -51,7 +43,7 @@ internal static class SmapiGeneticItemFactory
         item.modData.Remove(SmapiMaterialBinding.Key);
         if(item.Stack!=output.Quantity||SmapiItemFingerprint.Compute(item,true)!=stable||
             !SmapiMaterialBinding.TryBind(item,saveId,output.MaterialId,output.Quantity,
-                SmapiItemFingerprint.Compute(item),null,find,species,kind))
+                SmapiItemFingerprint.Compute(item),null,candidate,species,kind))
             return null;
         return source.Stack==originalQuantity&&SmapiItemFingerprint.Compute(source)==original&&
             SmapiItemFingerprint.Compute(item,true)==stable?item:null;
