@@ -98,6 +98,9 @@ internal sealed class DefinitionMigrationRegistry
                     return false;
                 if(!species.InitialGenes.TryGetValue(pair.Key,out var template))continue;
                 anyTemplate=true;
+                // 旧模板不含该位点时，旧指纹推导不依赖当前模板等位基因；
+                // 实际迁移阶段仍会严格校验当前模板具有确定性的纯合默认等位基因。
+                if(pair.Value==null)continue;
                 if(template==null||template.Count==0||
                     template.Any(allele=>!string.Equals(allele,template[0],StringComparison.Ordinal)))
                     return false;

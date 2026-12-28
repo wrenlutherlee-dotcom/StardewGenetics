@@ -1,5 +1,7 @@
 using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Content;
+using StardewGenetics.Core.Contracts;
+using StardewGenetics.Core.History;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Runtime;
 using StardewGenetics.Host;
@@ -165,5 +167,56 @@ public sealed class HostDefaultCropRegistrationTests
         Assert.Null(core.Bindings.Find("stardew","(O)Example.Shared",MaterialRoles.Harvest));
         Assert.NotNull(core.Bindings.Find("stardew","(O)Example.ValidSeed",MaterialRoles.Seed));
         session.Close();
+    }
+
+    [Fact]
+    public void ContinuousCropCandidateCompletesDefaultTemplateAndPopulationGenes()
+    {
+        var core=LoadOfficial();
+        var session=new RegistrationSession(core);
+        var registry=session.ForOwner(Owner);
+        var crops=new[]
+        {
+            new HostDefaultCropCandidate("Example.Regrow","Example.RegrowHarvest",true,true),
+            new HostDefaultCropCandidate("Example.Single","Example.SingleHarvest",true,false)
+        };
+        Assert.Equal(2,HostDefaultCropRegistration.Register(core,registry,Owner,Template,crops,_=>{}));
+        Assert.True(core.Definitions.TryGetSpecies(Template,out var template));
+        Assert.False(template!.InitialGenes.ContainsKey("ContinuousHarvest"));
+        Assert.False(template.InitialGenes.ContainsKey("RegrowthRate"));
+
+        string regrow=HostDefaultCropRegistration.SpeciesId(Owner,"Example.Regrow");
+        string single=HostDefaultCropRegistration.SpeciesId(Owner,"Example.Single");
+        Assert.True(core.Definitions.TryGetSpecies(regrow,out var regrowing));
+        Assert.True(core.Definitions.TryGetSpecies(single,out var annual));
+        Assert.Equal(Enumerable.Repeat("Ch",template.InitialPloidy),regrowing!.InitialGenes["ContinuousHarvest"]);
+        Assert.Equal(Enumerable.Repeat("r",template.InitialPloidy),regrowing.InitialGenes["RegrowthRate"]);
+        Assert.All(regrowing.InitialPopulation,entry=>
+        {
+            Assert.Equal(Enumerable.Repeat("Ch",template.InitialPloidy),entry.Genes["ContinuousHarvest"]);
+            Assert.Equal(Enumerable.Repeat("r",template.InitialPloidy),entry.Genes["RegrowthRate"]);
+            Assert.Equal(regrowing.InitialGenes.Count,entry.Genes.Count);
+        });
+        Assert.False(annual!.InitialGenes.ContainsKey("ContinuousHarvest"));
+        Assert.False(annual.InitialGenes.ContainsKey("RegrowthRate"));
+        Assert.All(annual.InitialPopulation,entry=>
+        {
+            Assert.False(entry.Genes.ContainsKey("ContinuousHarvest"));
+            Assert.False(entry.Genes.ContainsKey("RegrowthRate"));
+        });
+
+        session.Close();
+        core.FreezeRules();
+        var save=core.CreateSave("regrow-traits");
+        var record=core.InitialMaterials.CreateTrackedFounder(save,regrow,"material-regrow",1,
+            new GeneticTime("test:regrow",1),"event-regrow","node-regrow","family-regrow",new Random(5));
+        var yield=new HashSet<string>(StringComparer.Ordinal){"StardewGenetics.Base.effect.yield_bonus"};
+        var speed=new HashSet<string>(StringComparer.Ordinal){"StardewGenetics.Base.effect.regrowth_speed"};
+        var continuous=new HashSet<string>(StringComparer.Ordinal){"StardewGenetics.Base.effect.continuous_harvest"};
+        var values=HostHarvestTraits.Resolve(record,core.Phenotypes,yield,speed,continuous);
+        Assert.NotNull(values);
+        Assert.True(values!.ContinuousHarvest);
+        Assert.True(values.ContinuousHarvestPresent);
+        Assert.Equal(5,HostHarvestTraits.ResolveRegrowthDays(5,new[]{1,1,1,1,1},values,out _,out _));
     }
 }

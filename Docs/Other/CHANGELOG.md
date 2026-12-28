@@ -1,5 +1,19 @@
 # 更新日志
 
+## Unreleased — Third-party regrowing crop gene defaults and scoped harvest observation (2026-12-28; automation candidate; in-game acceptance pending; no version bump)
+
+### English
+
+- Third-party default-template crops: when a candidate's final `Data/Crops` entry has `RegrowDays > 0`, Host now completes the automatic species template by adding all-copy `ContinuousHarvest = Ch` and `RegrowthRate = r` to `InitialGenes` and to every `InitialPopulation` entry when those loci/alleles exist in the species Schema and the template does not already provide them; existing template loci and non-regrowing candidates are unchanged. Official repeat-harvesting crops already carry these loci and are unaffected. Legacy auto-registered species are migrated in memory at load through `StardewGenetics.Base.migration.alpha5d-auto-continuous-defaults-v1` (`PreviousDefaults` with `ContinuousHarvest: null`, `RegrowthRate: null`), adding the missing loci on real chromosome copies and updating the fingerprint; registration allows null `PreviousDefaults` entries without requiring a uniform current template, while migration still strictly validates the current template. Other loci were checked: `GrowthRate`, `Yield`, `Sweetness`, `Nutrition` and `Stability` are already present in the default template, and only the six official flower species use `FlowerColor`; no other default-template trait has the same missing-locus effect.
+- Harvest performance: harvest `Observe` and post-apply adapter reads now use `SmapiHarvestScopeScanner` instead of scanning every loaded location: player inventory/cursor, target crop, mapped ground drops in the target location and the target Junimo hut output only; every changed slot is still covered by `PhysicalInventoryGuard`. Load-time, daily, save and recovery scans remain global. This removes repeated whole-world inventory enumeration per harvest; no real-game timing is claimed.
+- Verification: targeted Production tests 31/31 passed (including new `ContinuousCropCandidateCompletesDefaultTemplateAndPopulationGenes` and `LegacyAutomaticContinuousCropFingerprintMigratesToCompletedHostTemplate`); Solution Release build 0 errors with the existing 2 SpaceCore `MSB3277` warning groups. Full Production/Base suites were not rerun after these changes. Real-game regrowth of third-party crops, old-save migration and harvest latency remain for user acceptance.
+
+### 简体中文
+
+- 第三方默认模板作物：当候选作物最终 `Data/Crops` 定义满足 `RegrowDays > 0` 时，Host 在自动注册物种模板时为 `InitialGenes` 及每个 `InitialPopulation` 条目补入全副本 `ContinuousHarvest = Ch` 与 `RegrowthRate = r`（仅当该物种 Schema 含对应位点/等位基因且模板未提供时）；模板既有位点与一次性作物候选不变。官方重复收获作物已携带这些位点，不受影响。旧自动注册物种在加载时由 `StardewGenetics.Base.migration.alpha5d-auto-continuous-defaults-v1`（`PreviousDefaults` 中 `ContinuousHarvest: null`、`RegrowthRate: null`）在内存候选中迁移，按真实染色体副本补全缺失位点并更新指纹；注册时允许 `PreviousDefaults` 的 `null` 条目而不要求当前模板统一，迁移阶段仍严格校验当前模板。其他性状已排查：`GrowthRate`、`Yield`、`Sweetness`、`Nutrition`、`Stability` 本就在默认模板中，仅 6 个官方花卉物种使用 `FlowerColor`，未发现其他默认模板性状存在同类缺失问题。
+- 收获性能：收获 `Observe` 与写入后适配器读取改由 `SmapiHarvestScopeScanner` 完成，不再扫描全部已加载地点：只观察玩家背包/游标、目标作物、目标地点已映射地面掉落及目标祝尼魔屋输出箱；所有变更槽位仍由 `PhysicalInventoryGuard` 覆盖。读档、每日、保存与恢复边界仍为全局扫描。本次移除了每次收获重复的全地图库存枚举；未声称实机耗时数据。
+- 验证：Production 定向测试 31/31 通过（含新增 `ContinuousCropCandidateCompletesDefaultTemplateAndPopulationGenes` 与 `LegacyAutomaticContinuousCropFingerprintMigratesToCompletedHostTemplate`）；Solution Release 构建 0 错误并保留既有 2 组 SpaceCore `MSB3277` 警告。本次改动后未重跑完整 Production/Base 测试套件。第三方作物实际再生、旧档迁移与收获延迟仍待用户实机验收。
+
 ## Unreleased — One-time load-time physical inventory reconciliation (2026-12-28; automation candidate; in-game acceptance pending; no version bump)
 
 ### English

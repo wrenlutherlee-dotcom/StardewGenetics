@@ -308,8 +308,8 @@ internal static class SmapiHarvestSlotPreparation
         int outputSlot=outputProofs[0].Slot;
         var outputAddresses=outputProofs.Select(slot=>slot.Address).ToArray();
         var outputAddress=outputAddresses[0];
-        var inventory=SmapiJointInventoryScanner.Scan(player,saveId,0,bindings,find,out var observed,
-            cropFingerprints:cropFingerprints);
+        var inventory=SmapiHarvestScopeScanner.Scan(player,location,tileX,tileY,pot,junimoHutOwner,
+            saveId,0,bindings,find,out var observed,cropFingerprints:cropFingerprints);
         snapshot=inventory.Snapshot;
         observations=observed;
         if(inventory.Snapshot==null||inventory.Issues.Count!=0)

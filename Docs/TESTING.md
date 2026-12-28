@@ -1,5 +1,11 @@
 # 测试与验收
 
+> **2026-12-28 第三方持续收获作物默认基因补全与收获局部扫描验证记录（自动化/构建候选；实机未验收；未暂存/提交/推送/发布）**
+>
+> - **范围**：`HostDefaultCropRegistration` 为 `RegrowDays > 0` 的自动默认模板第三方作物补全 `ContinuousHarvest`（全 `Ch`）与 `RegrowthRate`（全 `r`）到模板及全部初始群体条目；`ModEntry` 两处候选构造传入最终 `Data/Crops` 的 `RegrowDays > 0`；Base 增加迁移规则 `StardewGenetics.Base.migration.alpha5d-auto-continuous-defaults-v1`（`PreviousDefaults` 对两位点均为 `null`）供旧自动模板材料加载期内存迁移；`DefinitionMigrationRegistry` 对 `PreviousDefaults` 为 `null` 的条目跳过当前模板统一性检查（迁移阶段仍严格校验）。收获性能方面新增 `SmapiHarvestScopeScanner`，用于 `SmapiHarvestSlotPreparation.Observe` 与 `HostHarvestInventoryAdapter.ReadPhysical`，仅观察玩家背包/游标、目标作物、目标地点已映射地面掉落及目标祝尼魔屋输出箱，不再枚举全部已加载地点的箱子/机器/作物/地面；`PhysicalInventoryGuard` 所需容器仍完整覆盖。
+> - **自动化**：Production 定向测试 31/31 通过（`HostDefaultCropRegistrationTests`、`NativeHarvestDefinitionMigrationTests`、`B95HarvestTraitsTests`、`Alpha5HarvestTraitRulesTests`、`B10ConvergenceTests`；新增 2 项测试）；Solution Release 构建 0 错误并保留既有 2 组 SpaceCore `MSB3277` 警告；`git diff --check` 结果见最终交付报告。本改动后未重跑完整 Production/Base 测试套件，Base 生产源码未改但正式资源 `genetics.json` 增加了迁移规则。
+> - **未实机验收**：第三方可持续生长作物实际收获后保留/再生、旧自动模板存档加载迁移（内存候选至下次保存）、收获卡顿改善幅度、祝尼魔/镰刀/花盆/多产物/失败回滚路径均待用户实机验证；不得把自动化结果表述为实机通过。
+
 > **2026-12-28 加载期显式物理对账验证记录（自动化候选；实机未验收；未暂存/提交/推送/发布）**
 >
 > - **范围**：新增 `HostPhysicalInventoryReconciliation` 与 `SmapiFounderBootstrap.ReconcilePhysicalInventory`，只在首次加载且联合日志为空时运行；普通读档与 QuickSave 共用。数量差异以物理为准经 Core `ReconcileQuantity`/`ReconcileCarrierQuantity` 写回，缺失个体绑定按当前默认始祖规则以原 ID 重建，无物理/虚拟载体的 active 材料/载体标记 `core.lost`；虚拟槽/缺失载体/gamete/未映射物种/其他异常整批拒绝。仅提交 Core 事务、修复历史与 `PhysicalReconciliation` 回执，不写物理槽位或存档文件。

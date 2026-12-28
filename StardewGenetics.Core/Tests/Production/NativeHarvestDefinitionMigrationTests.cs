@@ -1,4 +1,6 @@
+using System.Collections.ObjectModel;
 using StardewGenetics.Core;
+using StardewGenetics.Core.Api;
 using StardewGenetics.Core.Contracts;
 using StardewGenetics.Core.Content;
 using StardewGenetics.Core.Definitions;
@@ -167,5 +169,79 @@ public sealed class NativeHarvestDefinitionMigrationTests
             Assert.NotNull(rule);
             Assert.Equal(expectedRule,rule!.Id);
         }
+    }
+
+    [Fact]
+    public void LegacyAutomaticContinuousCropFingerprintMigratesToCompletedHostTemplate()
+    {
+        var directory=new DirectoryInfo(AppContext.BaseDirectory);
+        while(directory!=null&&!File.Exists(Path.Combine(directory.FullName,"AGENTS.md")))
+            directory=directory.Parent;
+        Assert.NotNull(directory);
+        var json=File.ReadAllText(Path.Combine(directory!.FullName,"StardewGenetics.Base","assets","genetics.json"));
+        var loaded=ContentPackLoader.Load(new[]{new ContentPackSource("StardewGenetics.Base",json)});
+        Assert.Empty(loaded.Errors);
+        var core=Assert.IsType<GeneticsCore>(loaded.Core);
+        HostEffectContracts.Register(core);
+        var session=new RegistrationSession(core);
+        var crops=new[]
+        {
+            new HostDefaultCropCandidate("Example.Regrow","Example.RegrowHarvest",true,true)
+        };
+        Assert.Equal(1,HostDefaultCropRegistration.Register(core,session.ForOwner("StardewGenetics.Base"),
+            "StardewGenetics.Base","StardewGenetics.Base.species.crop.parsnip",crops,_=>{}));
+        session.Close();
+        core.FreezeRules();
+        string speciesId=HostDefaultCropRegistration.SpeciesId("StardewGenetics.Base","Example.Regrow");
+        Assert.True(core.Definitions.TryGetSpecies(speciesId,out var species));
+        Assert.NotNull(species);
+        Assert.True(core.Definitions.TryGetSchema(species!.Schema,out var schema));
+        Assert.NotNull(schema);
+        var save=core.CreateSave("old-auto");
+        core.InitialMaterials.CreateTrackedFounder(save,speciesId,"material-old-auto",1,
+            new GeneticTime("test:old-auto",1),"event-old","node-old","family-old",new Random(2));
+        var current=save.Export(1);
+        var tracked=current.Lifecycle.Materials.Single();
+        var material=tracked.Record.Material;
+        var oldGenes=material.Genes.Where(pair=>pair.Key!="ContinuousHarvest"&&pair.Key!="RegrowthRate")
+            .ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal);
+        var oldCopyIndices=material.CopyIndices.Where(pair=>pair.Key!="ContinuousHarvest"&&pair.Key!="RegrowthRate")
+            .ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal);
+        var oldSpeciesGenes=species.InitialGenes.Where(pair=>pair.Key!="ContinuousHarvest"&&pair.Key!="RegrowthRate")
+            .ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal);
+        var oldSpecies=species with
+        {
+            InitialGenes=new ReadOnlyDictionary<string,IReadOnlyList<string>>(oldSpeciesGenes)
+        };
+        string oldFingerprint=DefinitionFingerprint.Compute(schema!,oldSpecies);
+        Assert.True(core.DefinitionMigrations.TryFind(speciesId,oldFingerprint,out var rule));
+        Assert.Equal("StardewGenetics.Base.migration.alpha5d-auto-continuous-defaults-v1",rule!.Id);
+        var oldMaterial=material with
+        {
+            Identity=material.Identity with { RuleFingerprint=oldFingerprint },
+            Genes=new ReadOnlyDictionary<string,IReadOnlyList<string>>(oldGenes),
+            CopyIndices=new ReadOnlyDictionary<string,IReadOnlyList<int>>(oldCopyIndices)
+        };
+        var oldSnapshot=current with
+        {
+            Lifecycle=current.Lifecycle with
+            {
+                Materials=Array.AsReadOnly(new[]
+                {
+                    tracked with { Record=tracked.Record with { Material=oldMaterial } }
+                })
+            }
+        };
+        var result=DefinitionSaveMigration.Apply(core,"old-auto",oldSnapshot);
+        Assert.True(result.CanOpen,result.Reason);
+        Assert.Equal(DefinitionMigrationStatus.Prepared,result.Status);
+        Assert.Equal(1,result.MigratedRecords);
+        var migrated=result.Snapshot.Lifecycle.Materials.Single().Record;
+        Assert.Equal(Enumerable.Repeat("Ch",species.InitialPloidy),migrated.Material.Genes["ContinuousHarvest"]);
+        Assert.Equal(Enumerable.Repeat("r",species.InitialPloidy),migrated.Material.Genes["RegrowthRate"]);
+        Assert.Equal(new[]{0,1},migrated.Material.CopyIndices["ContinuousHarvest"]);
+        Assert.Empty(core.Validation.Validate(migrated,RuleCompatibility.Strict));
+        Assert.Equal(DefinitionMigrationStatus.Current,
+            DefinitionSaveMigration.Apply(core,"old-auto",result.Snapshot).Status);
     }
 }

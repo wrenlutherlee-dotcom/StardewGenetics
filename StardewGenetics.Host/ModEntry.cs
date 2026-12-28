@@ -220,7 +220,7 @@ public sealed class ModEntry : Mod
                 if(seed==null||seed!=pair.Key||harvest==null||
                     !objects.TryGetValue(seed,out var seedData)||seedData==null||
                     !objects.TryGetValue(harvest,out _))continue;
-                candidates.Add(new(seed,harvest,seedData.Category==-74));
+                candidates.Add(new(seed,harvest,seedData.Category==-74,(pair.Value?.RegrowDays??-1)>0));
             }
             foreach(var item in HostDefaultCropRegistration.GameteItemsFor(candidates,bindings,owner))
             {
@@ -337,7 +337,7 @@ public sealed class ModEntry : Mod
                 if(seed==null||seed!=pair.Key||harvest==null||
                     !objects.TryGetValue(seed,out var seedData)||seedData==null||
                     !objects.TryGetValue(harvest,out var harvestData)||harvestData==null)continue;
-                candidates.Add(new(seed,harvest,seedData.Category==-74));
+                candidates.Add(new(seed,harvest,seedData.Category==-74,(pair.Value?.RegrowDays??-1)>0));
             }
         }
         catch(Exception ex)

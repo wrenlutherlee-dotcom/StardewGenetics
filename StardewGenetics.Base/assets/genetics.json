@@ -62963,6 +62963,15 @@
       "PreviousDefaults": {
         "ContinuousHarvest": null
       }
+    },
+    {
+      "Id": "StardewGenetics.Base.migration.alpha5d-auto-continuous-defaults-v1",
+      "FromVersion": "1.0.0-alpha.5",
+      "AddedLoci": [],
+      "PreviousDefaults": {
+        "ContinuousHarvest": null,
+        "RegrowthRate": null
+      }
     }
   ]
 }

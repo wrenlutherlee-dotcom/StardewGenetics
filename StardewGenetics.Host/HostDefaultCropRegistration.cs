@@ -1,6 +1,8 @@
+using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Text;
 using StardewGenetics.Core.Api;
+using StardewGenetics.Core.Definitions;
 using StardewGenetics.Core.Integration;
 using StardewGenetics.Core.Reproduction;
 using StardewGenetics.Core.Runtime;
@@ -8,7 +10,7 @@ using StardewGenetics.Core.Runtime;
 namespace StardewGenetics.Host;
 
 /// <summary>最终游戏作物数据已确认的种子与收获对象；不修改游戏资产。</summary>
-internal sealed record HostDefaultCropCandidate(string SeedId,string HarvestId,bool OrdinarySeed);
+internal sealed record HostDefaultCropCandidate(string SeedId,string HarvestId,bool OrdinarySeed,bool Regrows=false);
 
 /// <summary>自动模板作物的独立配子物品定义标识（仅数据，不含游戏类型）。</summary>
 internal sealed record HostDefaultCropGameteItem(string ItemId,string QualifiedItemId,string SpeciesId,string SeedId);
@@ -136,7 +138,10 @@ internal static class HostDefaultCropRegistration
                 diagnostic($"Default crop genetics skipped '{crop.SeedId}': generated species ID is already explicitly defined.");
                 continue;
             }
-            Require(registry.RegisterSpecies(template with { Id=species,FounderPopulations=null }),species);
+            Require(registry.RegisterSpecies(CompleteContinuousCrop(template,crop.Regrows,core) with
+            {
+                Id=species,FounderPopulations=null
+            }),species);
             Require(registry.RegisterDevelopment(development with { SpeciesId=species }),species);
             foreach(var (rule,suffix) in new[]{(self[0],"self"),(cross[0],"cross"),(clone[0],"clone")})
                 Require(registry.RegisterReproduction(rule with
@@ -164,5 +169,41 @@ internal static class HostDefaultCropRegistration
             registered++;
         }
         return registered;
+    }
+
+    /// <summary>
+    /// 第三方默认模板可能来自一次性作物，缺少可持续生长所需的连续收获与再生速度位点。
+    /// 仅在模板和位点定义允许时补入最保守的默认纯合基因型，不覆盖模板已提供的位点。
+    /// </summary>
+    private static SpeciesDefinition CompleteContinuousCrop(SpeciesDefinition template,bool regrows,
+        GeneticsCore core)
+    {
+        if(!regrows||!core.Definitions.TryGetSchema(template.Schema,out var schema)||schema==null)
+            return template;
+        var genes=new Dictionary<string,IReadOnlyList<string>>(template.InitialGenes,StringComparer.Ordinal);
+        var added=new List<string>();
+        foreach(var (locusId,allele) in new[]{("ContinuousHarvest","Ch"),("RegrowthRate","r")})
+        {
+            if(genes.ContainsKey(locusId))continue;
+            var locus=schema.Loci.FirstOrDefault(item=>string.Equals(item.Id,locusId,StringComparison.Ordinal));
+            if(locus==null||!locus.Alleles.Any(item=>string.Equals(item.Id,allele,StringComparison.Ordinal)))continue;
+            genes.Add(locusId,Array.AsReadOnly(Enumerable.Repeat(allele,template.InitialPloidy).ToArray()));
+            added.Add(locusId);
+        }
+        if(added.Count==0)return template;
+        var population=template.InitialPopulation.Select(entry=>
+        {
+            var entryGenes=new Dictionary<string,IReadOnlyList<string>>(entry.Genes,StringComparer.Ordinal);
+            foreach(var locusId in added)entryGenes.Add(locusId,genes[locusId]);
+            return entry with
+            {
+                Genes=new ReadOnlyDictionary<string,IReadOnlyList<string>>(entryGenes)
+            };
+        }).ToArray();
+        return template with
+        {
+            InitialGenes=new ReadOnlyDictionary<string,IReadOnlyList<string>>(genes),
+            InitialPopulation=Array.AsReadOnly(population)
+        };
     }
 }

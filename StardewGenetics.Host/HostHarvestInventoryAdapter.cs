@@ -34,9 +34,10 @@ internal sealed class HostHarvestInventoryAdapter : IRecoverableGeneticInventory
                     ReferenceEquals(Game1.currentLocation,proof.Location)))
                 throw new InvalidOperationException("Harvest inventory session unavailable.");
 
-            var scan=SmapiJointInventoryScanner.Scan(context.Player,context.SaveId,
-                physicalApplied?checked(baseline.Revision+1):baseline.Revision,
-                context.Bindings,physicalApplied?context.Candidate:context.Current,out var observations,null,
+            var scan=SmapiHarvestScopeScanner.Scan(context.Player,proof.Location,
+                (int)proof.Tile.X,(int)proof.Tile.Y,proof.IsPot,proof.JunimoHutOwner,
+                context.SaveId,physicalApplied?checked(baseline.Revision+1):baseline.Revision,
+                context.Bindings,physicalApplied?context.Candidate:context.Current,out var observations,
                 physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance,
                 proof.CropFingerprints);
             var actual=scan.Snapshot;
