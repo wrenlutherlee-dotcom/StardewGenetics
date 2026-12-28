@@ -72,6 +72,20 @@ public sealed partial class LifecycleService
         return true;
     }
 
+    /// <summary>按已确认的物理绑定数量修正已装载承载物批次；保留载荷、身份与来源并记录修复历史。</summary>
+    public bool ReconcileCarrierQuantity(string carrierId,int quantity,GeneticTime time,string eventId,
+        string operationId,string? detail=null)
+    {
+        if(!carriers.TryGetValue(carrierId,out var current)||
+            current.State is not ("core.active" or "core.stored")||
+            quantity<=0||quantity==current.Quantity||!ValidTime(time)||!ValidEvent(eventId)||
+            string.IsNullOrWhiteSpace(operationId)||time.ClockId!=current.UpdatedAt.ClockId||
+            time.Tick<current.UpdatedAt.Tick)return false;
+        carriers[carrierId]=current with {Quantity=quantity,UpdatedAt=time};
+        Append(carrierId,eventId,time,operationId,current.State,current.State,quantity,detail,current.Level!=HistoryLevel.Off);
+        return true;
+    }
+
     private bool AvailableCarrier(string id, GeneticTime time, out TrackedCarrier? carrier)
     {
         carrier = null;

@@ -1,5 +1,17 @@
 # 测试与验收
 
+> **2026-12-28 加载期显式物理对账验证记录（自动化候选；实机未验收；未暂存/提交/推送/发布）**
+>
+> - **范围**：新增 `HostPhysicalInventoryReconciliation` 与 `SmapiFounderBootstrap.ReconcilePhysicalInventory`，只在首次加载且联合日志为空时运行；普通读档与 QuickSave 共用。数量差异以物理为准经 Core `ReconcileQuantity`/`ReconcileCarrierQuantity` 写回，缺失个体绑定按当前默认始祖规则以原 ID 重建，无物理/虚拟载体的 active 材料/载体标记 `core.lost`；虚拟槽/缺失载体/gamete/未映射物种/其他异常整批拒绝。仅提交 Core 事务、修复历史与 `PhysicalReconciliation` 回执，不写物理槽位或存档文件。
+> - **自动化**：完整 Production Tests **1385/1385 通过**（新增 `HostPhysicalInventoryReconciliationTests` 2 项：数量上/下修正、缺失材料重建、无载体 active 转 lost、虚拟槽与不支持异常拒绝）；Host Release 构建 **0 警告/0 错误**；Solution Release 构建 0 错误并保留既有 2 组 SpaceCore `MSB3277` 警告；Base 生产源码未修改，本轮未重跑 Base 测试。
+> - **未实机验收**：真实旧 QuickSave/普通读档上的物理对账、缺失材料重建为默认身份的展示、数量写回后物品取出、后续保存/重载与恢复日志迁移未在游戏中验收；不得把自动化结果表述为实机通过。
+
+> **2026-12-28 通用恢复日志与 QuickSave 尾链前滚验证记录（自动化候选；实机未验收；未暂存/提交/推送/发布）**
+>
+> - **范围**：新增 `HostRecoveryPaths` 将恢复日志移至存档目录旁并复制迁移旧 `joint-recovery` 文件；`HostJointRecoveryJournal.TryRestoreCommittedInventoryTail` 统一前滚精确旧检查点之后的已完成库存/作物尾项（不再限定始祖/统一绑定场景，但排除外部经济、任务、邮件、商店、普通收获产物和 Core-only 进展）；普通读档与 QuickSave 共用同一恢复入口；`HostBindingRecovery` 接受任意包含精确 `UnifiedBinding` 或 `BindingRecovered` 载荷证据的已提交回执。未新增日志字段、版本或事务类型。
+> - **自动化**：完整 Production Tests **1383/1383 通过**（新增 `HostGenericRecoveryTests` 2 项：日志目录迁移/不覆盖已有证据、批次拆分尾链前滚；`HostOrphanBindingRepairTests` 新增 1 项：`BindingRecovered` 通用回执证据；既有快速存档恢复测试迁移到通用方法并通过）；Host Release 构建 **0 警告/0 错误**；Solution Release 构建 0 错误并保留既有 2 组 SpaceCore `MSB3277` 警告。Base 生产源码未修改，本轮未重跑 Base 测试。
+> - **未实机验收**：真实存档目录旁的日志迁移、旧 Mods 日志恢复、真实 QuickSave/普通读档的拆分/种植尾链前滚、证据丢失时保持拒绝、修复后物品可取出与再次保存/重载仍未在游戏中验收；不得将自动化结果表述为实机通过。
+
 > **2026-12-28 原版持续收获表型与基因型对齐修正验收记录（自动化/文档/构建候选；实机未验收；未暂存/提交/推送/发布）**
 >
 > - **范围**：16 种原版重复收获作物模板/初始与命名群体固定全 `Ch`；Host 统一持续收获再生判定，未表达时原版重复收获作物也移除；Base 展示、亲本/预测/工程行同步；中英文新增/更新 2 个键（各 1794 键且对称）。`CROPS.md` 重新生成（9,750 行 / 958,126 字节，SHA-256 `4E4D7EE45BA84934B9F42A257FDB4D8373F532A8EECD92780CB6DDB742DE4E41`）。`DefinitionMigrationRule` 新增可选 `PreviousDefaults`，`AddedLoci` 允许统一当前默认等位基因；官方新增两条 Alpha.5-D 迁移规则，旧材料规范为全 `Ch`。

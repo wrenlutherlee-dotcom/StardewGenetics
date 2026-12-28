@@ -167,4 +167,37 @@ public sealed class HostOrphanBindingRepairTests
         };
         Assert.False(HostJointRecoveryJournal.IsBindingRecoveryInventoryOnly(wrongQuantity));
     }
+
+    [Fact]
+    public void BindingRecoveryUsesAnyCommittedReceiptWithExactBindingEvidence()
+    {
+        var core=new GeneticsCore();
+        var schema=new SchemaReference("pack.schema",1);
+        Assert.Empty(core.Definitions.RegisterSchema(new GenomeSchema(schema,new[]{new ChromosomeSpec(1,100)},
+            new[]{new LocusSpec("A",1,10,new[]{new AlleleSpec("a",0)})})));
+        Assert.Empty(core.Definitions.RegisterSpecies(new SpeciesDefinition("pack.plant",schema,2,
+            new Dictionary<string,IReadOnlyList<string>>{["A"]=new[]{"a","a"}})));
+        core.FreezeRules();
+        var state=core.CreateSave("save");
+        state.Lifecycle.Track(core.InitialMaterials.Create("pack.plant"),"material",1,
+            new GeneticTime("stardew:save",1),"created-material");
+        var address=HostPlantSlotAddress.Create("Farm",2,3);
+        var observed=new ObservedInventorySlot(address,null,1,"pack.plant",
+            GeneticMaterialKind.Individual,"plant-fingerprint",true);
+        string payload=JsonSerializer.Serialize(new {
+            BindingRecovered=true,SaveId="save",BindingKind="plant",SpeciesId="pack.plant",
+            Address=address,Quantity=1,PhysicalFingerprint="plant-fingerprint",
+            QualifiedItemId="100",SourceReceiptId="host.unified-binding-transaction.source"
+        });
+        string receiptId="host.binding-recovery-transaction."+new string('F',64);
+        var receipt=new TransactionReceipt(receiptId,"fingerprint",1){
+            Events=new[]{new GeneticEvent(receiptId,0,1,"core.material.binding.recovered",
+                "material",payload)}
+        };
+        Assert.True(HostBindingRecovery.TryFindProvenMaterial(observed,"100",true,"save",state,
+            new[]{receipt},new HashSet<string>(StringComparer.Ordinal),out var match));
+        Assert.NotNull(match);
+        Assert.Equal("material",match!.MaterialId);
+        Assert.Equal(receiptId,match.SourceReceiptId);
+    }
 }

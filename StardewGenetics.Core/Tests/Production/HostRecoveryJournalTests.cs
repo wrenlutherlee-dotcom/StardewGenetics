@@ -3183,7 +3183,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         IReadOnlyList<HostCropHistoryBoundaryEvidence>? Crops(IReadOnlyList<HostTransactionHistoryEvidence> history)
             =>HostCropHistoryAnalyzer.CollectBoundaries(history,_=>null,allowCommittedFinalEntries:true);
         string raw=File.ReadAllText(JournalPath);
-        bool result=journal.TryRestoreCommittedFounderSuffix(core,initial,
+        bool result=journal.TryRestoreCommittedInventoryTail(core,initial,
             candidate=>journal.TryConfirmJointCommit(core,candidate.Capture(),inventory,_=>true,
                 Crops,()=>true,committedPlayerContainerId:player,clearJournal:false),out var recovered);
         Assert.Equal(expected,result);
@@ -3271,7 +3271,7 @@ public sealed class HostRecoveryJournalTests : IDisposable
         HostSaveSession? recovered=null;
         try
         {
-            bool result=journal.TryRestoreCommittedFounderSuffix(core,initial,session=>
+            bool result=journal.TryRestoreCommittedInventoryTail(core,initial,session=>
                 session.CoreRevision==1&&journal.TryConfirmJointCommit(core,session.Capture(),snapshot,_=>true,
                     Crops,()=>true,committedPlayerContainerId:"player:1",clearJournal:false),out recovered);
             Assert.True(result);

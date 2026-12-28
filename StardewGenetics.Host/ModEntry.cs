@@ -473,10 +473,10 @@ public sealed class ModEntry : Mod
     private void OnSaveLoaded(object? sender,SaveLoadedEventArgs e)
     {
         // 保留正常 SMAPI 读档顺序，Base 仍可在其 SaveLoaded / DayStarted 中看到 Host 会话。
-        OpenSaveSession(quickLoad:quickLoadPending);
+        OpenSaveSession();
     }
 
-    private void OpenSaveSession(bool quickLoad=false)
+    private void OpenSaveSession()
     {
         var runtimeRevision=networkRuntimeRevision;
         if(Context.ScreenId!=0||blocked||core==null||runtimeRevision==null||
@@ -506,10 +506,9 @@ public sealed class ModEntry : Mod
             var embedded=Game1.player.modData.TryGetValue(EmbeddedCheckpointKey,out var value);
             var saved=HostCheckpointStorage.Select(saveId,embedded,value,()=>Helper.Data.ReadSaveData<string>("genetics-checkpoint"));
             string? physicalSavedCheckpoint=saved;
-            var journalKey=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(saveId)));
-            var journalDirectory=Path.Combine(Helper.DirectoryPath,"joint-recovery");
-            Directory.CreateDirectory(journalDirectory);
-            var journal=new HostJointRecoveryJournal(Path.Combine(journalDirectory,journalKey+".json"),saveId);
+            // 恢复日志放在存档目录旁，避免更新模组时随着 Mods 目录被覆盖而丢失。
+            var journal=new HostJointRecoveryJournal(HostRecoveryPaths.PrepareJournal(
+                Helper.DirectoryPath,Constants.CurrentSavePath,saveId),saveId);
             var recovery=journal.Inspect(saved);
             HostGroundSaveOmissions? loadedOmissions=null;
             string? projectedOmissionsCheckpoint=null;
@@ -637,11 +636,11 @@ public sealed class ModEntry : Mod
             HostSaveSession? recoveredSession=null;
             bool awaitingForwardCheckpoint=false;
             bool awaitingRecoveryCheckpoint=false;
-            // 旧 QuickSave 未触发遗传检查点暂存：只重放明确已完成的普通始祖登记尾链，
-            // 且以实际加载的库存、完整最终实体证明及精确 Core 回执链验证，不重新生成基因。
-            if(quickLoad&&!Game1.player.modData.ContainsKey(GroundSaveOmissionsKey)&&
+            // 旧存档/QuickSave 未写入最新遗传检查点：统一重放已完成且仅涉及库存/作物实体的尾链，
+            // 以实际加载的库存、完整最终实体证明及精确 Core 回执链验证，不重新生成基因。
+            if(!Game1.player.modData.ContainsKey(GroundSaveOmissionsKey)&&
                 recovery is (HostRecoveryStatus.CheckpointBeforeIntent or HostRecoveryStatus.Uncertain)&&
-                journal.TryRestoreCommittedFounderSuffix(core,saved,candidate=>
+                journal.TryRestoreCommittedInventoryTail(core,saved,candidate=>
                 {
                     var checkpoint=candidate.Capture();
                     if(!core.TryRestoreSave(saveId,candidate.Store.Read(),out var state)||state==null)return false;
@@ -654,7 +653,7 @@ public sealed class ModEntry : Mod
                 },out recoveredSession)&&recoveredSession!=null)
             {
                 awaitingForwardCheckpoint=true;
-                Monitor.Log("Recovered committed founder genetics from the QuickSave inventory and journal; evidence retained until a matching save is confirmed.",LogLevel.Info);
+                Monitor.Log("Recovered committed inventory/crop genetics from the QuickSave inventory and journal; evidence retained until a matching save is confirmed.",LogLevel.Info);
             }
             if(recovery!=HostRecoveryStatus.Clear&&!awaitingForwardCheckpoint)
             {
@@ -2733,6 +2732,27 @@ public sealed class ModEntry : Mod
         deferredWorldBinding=false;
         try
         {
+            if(initialBootstrap&&recoveryJournal?.IntentCount==0&&Game1.player!=null)
+            {
+                var physical=founderBootstrap.ReconcilePhysicalInventory(player);
+                if(physical.LastStatus==JointCommitStatus.RecoveryRequired)
+                {
+                    founderBootstrapBlocked=true;
+                    save.BlockTransactions();
+                    Monitor.Log("Physical inventory reconciliation requires transaction recovery.",LogLevel.Error);
+                    return;
+                }
+                if(physical.Registered>0)
+                {
+                    InvalidateMaterialInspectionCache();
+                    Monitor.Log($"Physical inventory reconciliation repaired {physical.Registered} Core material/quantity/state item(s) from current physical bindings; physical slots unchanged. Persistence awaits the next save.",LogLevel.Warn);
+                }
+                else if(physical.LastStatus==JointCommitStatus.Rejected&&physical.Issues.Count>0)
+                {
+                    Monitor.Log("Physical inventory reconciliation skipped; original state preserved: "+
+                        physical.Issues[0].Code+".",LogLevel.Warn);
+                }
+            }
             if(founderBootstrapPending)
             {
                 founderBootstrapPending=false;
@@ -3418,7 +3438,7 @@ public sealed class ModEntry : Mod
         if(save==null||!ReferenceEquals(Game1.player,sessionPlayer)||
             Constants.SaveFolderName!=sessionSaveId||sessionLoadedEmbeddedCheckpoint is not { } opened||
             opened.Present!=present||!string.Equals(opened.Raw,raw,StringComparison.Ordinal))
-            OpenSaveSession(quickLoad:true);
+            OpenSaveSession();
         if(save!=null)
         {
             lifecyclePending=true;

@@ -31,16 +31,17 @@ internal static class HostBindingRecovery
             if(receipt==null||string.IsNullOrWhiteSpace(receipt.Id)||receipt.Events==null)continue;
             foreach(var evt in receipt.Events)
             {
-                if(evt==null||evt.Type is not ("core.material.founder.registered" or
-                    "core.material.harvest.supplement.registered")||
-                    string.IsNullOrWhiteSpace(evt.SubjectId)||string.IsNullOrWhiteSpace(evt.Payload)||
+                if(evt==null||string.IsNullOrWhiteSpace(evt.SubjectId)||string.IsNullOrWhiteSpace(evt.Payload)||
                     alreadyBound.Contains(evt.SubjectId)||matches.ContainsKey(evt.SubjectId))continue;
                 try
                 {
                     using var document=JsonDocument.Parse(evt.Payload);
                     var data=document.RootElement;
-                    if(!data.TryGetProperty("UnifiedBinding",out var unified)||
-                        unified.ValueKind!=JsonValueKind.True||
+                    bool unified=data.TryGetProperty("UnifiedBinding",out var unifiedValue)&&
+                        unifiedValue.ValueKind==JsonValueKind.True;
+                    bool recovered=data.TryGetProperty("BindingRecovered",out var recoveredValue)&&
+                        recoveredValue.ValueKind==JsonValueKind.True;
+                    if((!unified&&!recovered)||
                         !data.TryGetProperty("SaveId",out var payloadSave)||
                         payloadSave.GetString()!=saveId||
                         !data.TryGetProperty("BindingKind",out var kind)||

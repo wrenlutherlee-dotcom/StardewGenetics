@@ -340,6 +340,51 @@ internal sealed class SmapiFounderBootstrap
         return None();
     }
 
+    /// <summary>
+    /// 加载期一次性的显式物理对账：数量以当前物理槽位为准写回 Core，缺失绑定按当前默认材料规则重建，
+    /// active 但无物理载体的记录标记为 lost。普通扫描保持只读；不写物品、箱子或作物槽位。
+    /// </summary>
+    internal FounderBootstrapReport ReconcilePhysicalInventory(Farmer player)
+    {
+        FounderBootstrapReport None()=>new(0,null,Array.Empty<InventoryScanIssue>());
+        FounderBootstrapReport Failed(string code)=>new(0,JointCommitStatus.Rejected,
+            new[]{new InventoryScanIssue(new("stardew.inventory","physical-reconciliation","0"),code)});
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player)||
+            !session.CanBeginTransaction||!core.RulesFrozen||
+            string.IsNullOrWhiteSpace(core.EffectiveRuleFingerprint))return None();
+        var snapshot=session.Store.Read();
+        string saveId=snapshot.SaveId;
+        var state=session.Restore(snapshot);
+        if(state==null)return new(0,JointCommitStatus.RecoveryRequired,Array.Empty<InventoryScanIssue>());
+        var virtualSlots=HostPhysicalInventoryReconciliation.ReadVirtualSlots(core,state,saveId);
+        if(virtualSlots==null)return Failed("host.physical-reconciliation.virtual-state");
+        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,
+            out var observations,virtualSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+        if(scan.Snapshot==null&&scan.Issues.Count==0)return Failed("host.physical-reconciliation.invalid-snapshot");
+        var analysis=HostPhysicalInventoryReconciliation.Analyze(core,state,saveId,observations,scan.Issues);
+        if(analysis.Plan==null)
+            return analysis.ErrorCode==null?None():Failed(analysis.ErrorCode);
+        var time=new GeneticTime("stardew:"+saveId,
+            checked(Game1.stats.DaysPlayed*10000L+Game1.timeOfDay));
+        var report=HostPhysicalInventoryReconciliation.Commit(core,session,secret,time,analysis.Plan,
+            (candidateSnapshot,candidate)=>{
+                var afterVirtual=HostPhysicalInventoryReconciliation.ReadVirtualSlots(core,candidate,saveId);
+                if(afterVirtual==null)return "virtual-state";
+                var after=SmapiJointInventoryScanner.Scan(player,saveId,candidateSnapshot.Revision,
+                    core.Bindings,candidate.Lifecycle.Find,out var afterObs,afterVirtual,
+                    candidate.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+                if(after.Snapshot==null||after.Issues.Count!=0)
+                    return "inventory-not-clean:"+string.Join(";",after.Issues.Take(4).Select(issue=>
+                        issue.Code+"@"+issue.Address.ContainerId+":"+issue.Address.SlotId));
+                var check=HostPhysicalInventoryReconciliation.Analyze(core,candidate,saveId,afterObs,after.Issues);
+                if(check.ErrorCode!=null)return "post-analysis:"+check.ErrorCode;
+                return check.Plan==null?null:"post-plan-not-empty";
+            });
+        return report.Repaired>0
+            ?new(report.Repaired,JointCommitStatus.Committed,Array.Empty<InventoryScanIssue>())
+            :report.ErrorCode==null?None():Failed(report.ErrorCode);
+    }
+
     private sealed record BindingTarget(ObservedInventorySlot Observed,string ObjectId,
         Item? Item,SmapiPhysicalItemSlot? Slot,HostPlant? Plant,
         IReadOnlyDictionary<string,string>? CropModData,bool Additional,string? StableItemFingerprint=null)

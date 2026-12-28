@@ -1,5 +1,9 @@
 # 开发路线图
 
+> **2026-12-28 加载期显式物理对账（自动化候选；实机待验收；未暂存、未提交、未推送、未发布）**：按用户确认新增一次性加载对账：物理数量为准写回 Core，缺失个体绑定按当前默认规则以原 ID 重建，无载体 active 标记 lost；QuickSave 与普通读档共用入口。Production Tests 1385/1385 通过（新增 `HostPhysicalInventoryReconciliationTests` 2 项），Host Release 0 警告/0 错误；真实游戏加载对账、QuickSave 物品取出、身份/历史语义与保存重载待用户验收。
+
+> **2026-12-28 通用恢复日志与 QuickSave 尾链前滚（自动化候选；实机待验收；未暂存、未提交、未推送、未发布）**：恢复日志移到存档目录旁保留，旧日志可迁移；QuickSave/普通读档的尾链恢复统一覆盖所有已完成且只涉及库存/作物实体的已提交事务，不再按始祖或材料场景白名单，外部经济/任务/商店等副作用继续走各自证据路径；最终实体与回执校验不变。Production Tests 1383/1383 通过（新增 `HostGenericRecoveryTests` 2 项与通用回执测试 1 项），Host Release 0 警告/0 错误；真实旧日志迁移、QuickSave 恢复、丢弃日志后 fail-closed 与物品取出待用户实机验收。
+
 > **2026-12-28 原版持续收获表型对齐修正（自动化候选；实机待验收；未暂存、未提交、未推送、未发布）**：按用户确认，在 Alpha.5 的持续收获规则上修正为完整基因型决定表型：16 种原版重复收获官方作物模板/初始群体/命名群体固定全 `Ch`；未表达时原版重复收获作物也按一次性收获移除；Host `ResolveRegrowthDays` 统一处理原生与获得路径；Base 展示/预测/工程预览同步，旧官方材料通过新 `DefinitionMigrationRule.PreviousDefaults` 及 `AddedLoci` 迁移为全 `Ch`。CROPS.md 已重新生成。保持 `1.0.0-alpha.5`、公共 API `0.3.0-alpha`、单人目标与 `RealRemoteWritesEnabled=false`；未改 master/CI/Actions，未部署真实游戏或提交。自动化通过情况与旧档备份风险见 [TESTING.md](TESTING.md)；实机再生、旧档/QuickSave 迁移与 UI 待用户验收。
 
 > **Alpha.5-F 作物遗传参考资料、可达性分析与最终候选验收（2026-12-27，开发冻结候选；自动化/文档/构建/打包候选已完成；实机验收待用户；未暂存、未提交、未推送、未发布）**：分支 `feature/core-extraction-opencode`，基线 HEAD `6edfb3e6bb3f3bf6e59c155a60817aac8ac83183`（Alpha.5-E），开始工作区干净；保持发行候选 `1.0.0-alpha.5`、公共 API `0.3.0-alpha`、单人目标与 `RealRemoteWritesEnabled=false`。阶段完成：`Docs/Other/Player/CROPS.md` 全量重写为 46 种官方作物的育种参考；新增 `tools/CropDocs` 独立确定性生成器（仅引用 Core；直接读取正式遗传资产、Core 表型、官方抗逆策略、双语资源与原版 1.6.15 作物快照；`--check` 逐字节校验）；完成 Cold/Heat/Drought/ContinuousHarvest/BirdResistance/RegrowthRate 六类参考性状的 46×6 可达性分析、阈值和结构限制；文档同步 README、需求、遗传、API、设计、持久化、测试、Wiki、双语日志及 Nexus 说明；执行 Production/Base 全套、Release 构建、文档/资源一致性、diff 检查与隔离开发打包。本阶段不新增玩法、不改已确认遗传规则/数值、不扩大物种范围、不改事务/Core 架构、不部署游戏、不提交。最终数字、包路径与 SHA-256 见 [TESTING.md](TESTING.md) Alpha.5-F；实机验收待用户完成。

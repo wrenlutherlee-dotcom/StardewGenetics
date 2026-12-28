@@ -1,5 +1,29 @@
 # 更新日志
 
+## Unreleased — One-time load-time physical inventory reconciliation (2026-12-28; automation candidate; in-game acceptance pending; no version bump)
+
+### English
+
+- Recovery: on the first load of a save (including QuickSave loads, via the same load path and only when the recovery journal has no pending intent), Host now performs one explicit physical-authoritative reconciliation. Bound stack quantities are written back to Core; missing individual materials with a clear species mapping are rebuilt under their existing material IDs using the current default founder rules (original genotype is not claimed); active materials/carriers with no physical or virtual slot are marked `core.lost`. Core writes use one transaction, repair history and `PhysicalReconciliation` receipts; item/chest/crop slots and save files are never rewritten, and the repaired Core checkpoint persists with the next normal or QuickSave save. Virtual gene-bank/breeding slots, missing gametes/carriers, unmapped species, duplicates and all other issues reject the whole reconciliation. Ordinary joint-inventory scanning remains read-only and fail-closed.
+- Verification: full Production Tests **1385/1385 passed** (new `HostPhysicalInventoryReconciliationTests` 2/2); Host Release build 0 warnings/0 errors; Solution Release build 0 errors with the existing 2 SpaceCore `MSB3277` warning groups; Base production source unchanged and Base tests not rerun. Real-game QuickSave/normal-load reconciliation and item withdrawal remain for user acceptance.
+
+### 简体中文
+
+- 恢复：首次加载存档时（包括 QuickSave 加载，共用同一加载路径，且联合恢复日志无待处理意图），Host 执行一次显式的物理对账：物理绑定槽数量写回 Core；具有明确物种映射的缺失个体材料按当前默认始祖规则沿用原 MaterialId 重建（不声称恢复原基因型）；没有物理或虚拟槽位的 active 材料/载体标记为 `core.lost`。全部 Core 写入进入单一事务、修复历史与 `PhysicalReconciliation` 回执；不改写物品、箱子、作物槽位或存档文件，修复后的 Core 检查点随下一次正常或快速保存持久化。种质库/育种虚拟槽、缺失配子/载体、未映射物种、重复绑定及其他扫描异常会拒绝整批对账；普通联合库存扫描仍为只读失败关闭。
+- 验证：完整 Production Tests **1385/1385 通过**（新增 `HostPhysicalInventoryReconciliationTests` 2/2）；Host Release 构建 **0 警告/0 错误**；Solution Release 构建 0 错误并保留既有 2 组 SpaceCore `MSB3277` 警告；Base 生产源码未修改，本轮未重跑 Base 测试。真实游戏旧 QuickSave/普通读档的物理对账与物品取出仍待用户实机验收。
+
+## Unreleased — Generic recovery journal and inventory-tail replay (2026-12-28; automation candidate; in-game acceptance pending; no version bump)
+
+### English
+
+- Recovery: the Host recovery journal now lives beside the save folder in `StardewGenetics.Recovery/` and is copied forward from legacy `Mods/.../joint-recovery/` files without overwriting newer evidence or deleting old files. Normal loads and QuickSave use the same load path. QuickSave tail recovery now replays every committed, applied inventory/crop-only transaction after the exact saved checkpoint (split, merge, consumption, planting, harvest, removal, production and binding recovery), instead of only founder and unified-binding registrations; transactions with external economy, quest, mail or shop effects, ordinary harvest outputs or Core-only advances remain on their dedicated evidence paths. Every replayed item still requires the exact predecessor checkpoint fingerprint, full receipt chain and final loaded-inventory/crop-history proof; missing evidence remains fail-closed. `HostBindingRecovery` accepts exact `UnifiedBinding` or `BindingRecovered` receipt evidence regardless of event type.
+- Verification: full Production Tests **1383/1383 passed** (new `HostGenericRecoveryTests` 2/2 and one generic receipt test); Host Release build 0 warnings/0 errors; Solution Release build 0 errors with the existing 2 SpaceCore `MSB3277` warning groups. Base production source was unchanged and Base tests were not rerun. Real-game journal migration, QuickSave tail replay and item withdrawal remain for user acceptance.
+
+### 简体中文
+
+- 恢复：Host 恢复日志改存到存档目录旁的 `StardewGenetics.Recovery/`，旧 `Mods/.../joint-recovery/` 文件在加载时复制迁移，不覆盖更新的证据、不删除旧文件；普通读档与 QuickSave 共用同一加载路径。QuickSave 尾链恢复不再只重放始祖/统一绑定登记，而是在精确旧检查点之后统一重放全部已完成且已应用的库存/作物实体事务（拆分、合并、消耗、种植、收获、移除、生产与绑定恢复）；带外部经济、任务、邮件、商店副作用、普通收获产物或 Core-only 进展的事务仍走各自证据路径。每个重放项仍要求精确前置检查点指纹、完整回执链和最终加载库存/作物历史证明；证据缺失继续保持失败关闭。`HostBindingRecovery` 不再限定事件类型，接受携带精确 `UnifiedBinding` 或 `BindingRecovered` 载荷的已提交回执证据。
+- 验证：完整 Production Tests **1383/1383 通过**（新增 `HostGenericRecoveryTests` 2/2 与通用回执测试 1 项）；Host Release 构建 **0 警告/0 错误**；Solution Release 构建 0 错误并保留既有 2 组 SpaceCore `MSB3277` 警告；Base 生产源码未修改，本轮未重跑 Base 测试。真实游戏日志迁移、QuickSave 尾链恢复与物品取出仍待用户实机验收。
+
 ## Unreleased — Native repeat-harvest phenotype/genotype alignment (2026-12-28; automation candidate; in-game acceptance pending; no version bump)
 
 ### English

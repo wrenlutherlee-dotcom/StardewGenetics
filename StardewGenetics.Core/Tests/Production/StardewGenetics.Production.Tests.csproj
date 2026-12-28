@@ -88,6 +88,8 @@
     <Compile Include="../../../StardewGenetics.Host/HostFounderCandidateSelection.cs" Link="Host/HostFounderCandidateSelection.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostFounderBootstrapPlanner.cs" Link="Host/HostFounderBootstrapPlanner.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostOrphanBindingRepair.cs" Link="Host/HostOrphanBindingRepair.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostRecoveryPaths.cs" Link="Host/HostRecoveryPaths.cs" />
+    <Compile Include="../../../StardewGenetics.Host/HostPhysicalInventoryReconciliation.cs" Link="Host/HostPhysicalInventoryReconciliation.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostBindingRecovery.cs" Link="Host/HostBindingRecovery.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostShopSeedPurchase.cs" Link="Host/HostShopSeedPurchase.cs" />
     <Compile Include="../../../StardewGenetics.Host/HostShopSeedGesture.cs" Link="Host/HostShopSeedGesture.cs" />

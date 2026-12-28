@@ -271,8 +271,8 @@ public sealed class Alpha5ECompatibilityTests
         Assert.NotNull(session.Capture());
 
         string entry=File.ReadAllText(Path.Combine(RepoRoot(),"StardewGenetics.Host","ModEntry.cs"));
-        Assert.Contains("OpenSaveSession(quickLoad:quickLoadPending);",entry,StringComparison.Ordinal);
-        int open=entry.IndexOf("private void OpenSaveSession(bool quickLoad=false)",StringComparison.Ordinal);
+        Assert.Contains("OpenSaveSession();",entry,StringComparison.Ordinal);
+        int open=entry.IndexOf("private void OpenSaveSession()",StringComparison.Ordinal);
         int migration=entry.IndexOf("DefinitionSaveMigration.Apply(core,saveId,loadedDefinitionCheckpoint.State);",
             open,StringComparison.Ordinal);
         int sessionOpen=entry.IndexOf("save=recoveredSession??HostSaveSession.Open(core,saveId,sessionSaved);",

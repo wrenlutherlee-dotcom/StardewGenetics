@@ -1943,6 +1943,29 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
         catch{return null;}
     }
 
+    /// <summary>
+    /// 统一判定尾链条目是否只改变库存/作物实体，且已有完整的 Core 会编写入证据。
+    /// 外部经济、任务、邮件和商店渠道不在此自动前滚范围内；它们继续走各自的恢复证据路径。
+    /// </summary>
+    private bool IsRecoverableInventoryOrCropOnly(Entry item)
+    {
+        if(item==null||!item.CoreCompleted||item.State!=InventoryApplyState.Applied||
+            item.BreedingMoney!=null||item.EngineeringResources!=null||item.OrdinaryHarvestOutputs!=null||
+            (item.CoreOnlyAdvances?.Length??0)!=0)return false;
+        var events=item.Intent?.Core?.Events;
+        var intent=item.Intent;
+        if(intent==null||events==null||events.Any(evt=>evt==null||
+            HostWildForagePickupEvidenceCodec.MentionsForagePickup(evt.Type,evt.Payload)||
+            HostShopPurchaseEvidenceCodec.MentionsShopPurchase(evt.Type,evt.Payload)||
+            HostShopDeferredEvidenceCodec.MentionsShopDeferred(evt.Type,evt.Payload)||
+            HostSpecialOrderRewardEvidenceCodec.MentionsQuestReward(evt.Type,evt.Payload)||
+            HostMailAttachmentEvidenceCodec.MentionsMailAttachment(evt.Type,evt.Payload)))return false;
+        if(item.PlantingMutation!=null)return ValidPlantingEvidence(item.PlantingMutation,intent);
+        if(item.HarvestMutation!=null)return IsValidHarvestMutationEvidence(item.HarvestMutation,intent);
+        if(ReadCommittedRemoval(item)!=null||ReadGroundRemoval(item)!=null)return true;
+        return IsFounderInventoryOnly(item)||IsBatchInventoryOnly(intent);
+    }
+
     private bool ValidPlantingEvidence(HostPlantingMutationEvidence proof,JointInventoryIntent intent)
     {
         if(proof.TransactionId!=intent.Core.Id||string.IsNullOrWhiteSpace(proof.PlantMaterialId)||
@@ -3712,10 +3735,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     }
 
     /// <summary>
-    /// 旧 QuickSave 保存了绑定物品却漏存 Core 检查点时，仅在精确旧边界之后重放
-    /// 已提交的普通始祖登记或统一绑定登记（含显式标记的持久箱子缺失重建）。候选会话独立于游戏；最终实体证明通过才交付，且不清理日志。
+    /// 旧 QuickSave 保存了绑定实体却漏存 Core 检查点时，在精确旧边界之后统一重放所有
+    /// 已提交且仅涉及库存/作物实体的尾链（含拆分、合并、种植、收获、移除、消耗与绑定恢复）。
+    /// 外部经济/任务/邮件/商店渠道仍由各自证据路径处理。候选会话独立于游戏；最终实体证明通过才交付，且不清理日志。
     /// </summary>
-    internal bool TryRestoreCommittedFounderSuffix(StardewGenetics.Core.Runtime.GeneticsCore core,
+    internal bool TryRestoreCommittedInventoryTail(StardewGenetics.Core.Runtime.GeneticsCore core,
         string? savedCheckpoint,Func<HostSaveSession,bool> verifyLoadedEntities,out HostSaveSession? recovered)
     {
         recovered=null;
@@ -3736,23 +3760,11 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
             for(int i=boundary;i<chain.Length;i++)
             {
                 var item=chain[i];
-                bool inventoryOnly=IsFounderInventoryOnly(item)||IsUnifiedBindingInventoryOnly(item.Intent)||
-                    IsBindingRecoveryInventoryOnly(item.Intent);
-                if(!item.CoreCompleted||item.State!=InventoryApplyState.Applied||
-                    !inventoryOnly||item.BreedingMoney!=null||
-                    item.EngineeringResources!=null||item.OrdinaryHarvestOutputs!=null||
-                    (item.CoreOnlyAdvances?.Length??0)!=0||
+                if(!IsRecoverableInventoryOrCropOnly(item)||
                     item.BeforeCheckpointFingerprint!=CheckpointFingerprint(checkpoint)||
                     !TryUnpackIntent(item.Intent,out var intent)||intent==null)
                     return false;
-                // 商店、采集物、任务和邮件有额外实体/经济副作用，不适用此尾链恢复。
-                if(intent.Core.Events.Any(evt=>
-                    HostWildForagePickupEvidenceCodec.MentionsForagePickup(evt.Type,evt.Payload)||
-                    HostShopPurchaseEvidenceCodec.MentionsShopPurchase(evt.Type,evt.Payload)||
-                    HostShopDeferredEvidenceCodec.MentionsShopDeferred(evt.Type,evt.Payload)||
-                    HostSpecialOrderRewardEvidenceCodec.MentionsQuestReward(evt.Type,evt.Payload)||
-                    HostMailAttachmentEvidenceCodec.MentionsMailAttachment(evt.Type,evt.Payload))||
-                    transactions.Commit(intent.Core).Status!=TransactionStatus.Committed)return false;
+                if(transactions.Commit(intent.Core).Status!=TransactionStatus.Committed)return false;
                 checkpoint=candidate.Capture();
             }
             if(!MatchesCheckpoint(checkpoint,entry,HistoryOf(entry))||

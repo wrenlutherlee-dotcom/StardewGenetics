@@ -97,6 +97,19 @@ public sealed partial class LifecycleService
         return true;
     }
 
+    /// <summary>按已确认的物理绑定数量修正材料批次；保留遗传记录、家系与生命周期状态并记录修复历史。</summary>
+    public bool ReconcileQuantity(string materialId,int quantity,GeneticTime time,string eventId,
+        string operationId,string? detail=null)
+    {
+        if(!materials.TryGetValue(materialId,out var current)||current.State is not ("core.active" or "core.stored")||
+            quantity<=0||quantity==current.Quantity||current.BiologicalStatus!=BiologicalStatus.Unknown||
+            !ValidTime(time)||!ValidEvent(eventId)||string.IsNullOrWhiteSpace(operationId)||
+            time.ClockId!=current.UpdatedAt.ClockId||time.Tick<current.UpdatedAt.Tick)return false;
+        materials[materialId]=current with {Quantity=quantity,UpdatedAt=time};
+        Append(materialId,eventId,time,operationId,current.State,current.State,quantity,detail,current.Level!=HistoryLevel.Off);
+        return true;
+    }
+
     /// <summary>登记宿主确认的单个生物死亡，保留材料身份、数量及持有状态。</summary>
     public bool RecordDeath(string materialId,GeneticTime time,string eventId,string reason)
     {

@@ -1089,7 +1089,7 @@ public sealed class B80FounderIdentityRegressionTests
                 ()=>applied?projected.Snapshot!:baseline,_=>{applied=true;return PlayerSlotWriteStatus.Applied;});
             Assert.Equal(JointCommitStatus.Committed,new JointInventoryTransaction(fixture.Store,adapter,
                 journal.ForNext(checkpoint),fixture.Restore).Begin(prepared!,inventory));
-            Assert.True(journal.TryRestoreCommittedFounderSuffix(fixture.Core,checkpoint,session=>{
+            Assert.True(journal.TryRestoreCommittedInventoryTail(fixture.Core,checkpoint,session=>{
                 var restored=fixture.Restore(session.Store.Read())!;
                 return InventoryScan.Scan(AdapterId,1,fixture.SaveId,old,restored.Lifecycle.Find,
                     null,restored.Lifecycle.FindCarrier).Snapshot!=null;
