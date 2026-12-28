@@ -143,6 +143,28 @@ public sealed class B10ConvergenceTests
         Assert.Contains("TastingContract.CarrierBindingKey",codex[tooltip..signature],StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void SaveStagingSkipsLiveConfirmationWithoutOrdinaryHarvestEvidence()
+    {
+        string entry=Read("StardewGenetics.Host","ModEntry.cs");
+        int stage=entry.IndexOf("private void StageSave()",StringComparison.Ordinal);
+        int precheck=entry.IndexOf("if(allowConfirmation&&recoveryJournal?.IntentCount>0)",
+            stage,StringComparison.Ordinal);
+        Assert.True(stage>=0&&precheck>stage);
+        string block=entry[precheck..entry.IndexOf("recoveryJournal?.FlushSessionEvidence();",precheck,
+            StringComparison.Ordinal)];
+        Assert.Contains("if(!hasOrdinaryHarvestOutputs)",block,StringComparison.Ordinal);
+        Assert.Contains("if(quickSaveLifecycle==null)",block,StringComparison.Ordinal);
+        Assert.Contains("TryConfirmLiveJournal(checkpoint,clearJournal:false,omissions:omissions)",block,
+            StringComparison.Ordinal);
+        Assert.Contains("TryStageOrdinarySaveConfirmation(checkpoint,confirmation)",block,
+            StringComparison.Ordinal);
+        string journal=Read("StardewGenetics.Host","HostJointRecoveryJournal.cs");
+        Assert.Contains("out bool hasOrdinaryHarvestOutputs",journal,StringComparison.Ordinal);
+        Assert.Contains("hasOrdinaryHarvestOutputs=entry!=null&&HasOrdinaryOutputs(entry);",journal,
+            StringComparison.Ordinal);
+    }
+
     private static string RepoRoot()
     {
         var directory=new DirectoryInfo(AppContext.BaseDirectory);

@@ -2579,6 +2579,18 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     internal bool TryGetCheckpointBoundary(string saved,out int persistedIntentCount)
         =>TryGetCheckpointBoundary(saved,Load(),out persistedIntentCount);
 
+    /// <summary>
+    /// 定位检查点边界，并同时返回当前日志及历史中是否存在普通收获产物证据；
+    /// 供保存路径复用同一已读取日志，避免仅判断是否需要普通产物确认时重复读取和校验。
+    /// </summary>
+    internal bool TryGetCheckpointBoundary(string saved,out int persistedIntentCount,
+        out bool hasOrdinaryHarvestOutputs)
+    {
+        var entry=Load();
+        hasOrdinaryHarvestOutputs=entry!=null&&HasOrdinaryOutputs(entry);
+        return TryGetCheckpointBoundary(saved,entry,out persistedIntentCount);
+    }
+
     private bool TryGetCheckpointBoundary(string saved,Entry? entry,out int persistedIntentCount)
         =>TryGetCheckpointBoundary(saved,entry,out persistedIntentCount,out _);
 

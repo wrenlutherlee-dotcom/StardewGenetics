@@ -357,6 +357,7 @@ internal sealed class GeneBankViewModel : ObservableObject
     private IReadOnlyList<PresentationSection>? lazyDetailSections;
     private GeneBankViewSource source;
     private readonly List<GeneBankRecordItem> allItems=new();
+    private readonly Dictionary<string,GeneBankRecordItem> itemsById=new(StringComparer.Ordinal);
     private List<GeneBankRecordItem> filtered=new();
     private readonly List<GeneBankInventorySlotItem> inventoryItems=new();
     private readonly HashSet<string> selectedRecordIds=new(StringComparer.Ordinal);
@@ -652,6 +653,7 @@ internal sealed class GeneBankViewModel : ObservableObject
         var previousCompare=new HashSet<string>(compareIds,StringComparer.Ordinal);
         var favoriteIds=favorites.ForPlayer(playerId).ToHashSet(StringComparer.Ordinal);
         allItems.Clear();
+        itemsById.Clear();
         var seen=new HashSet<string>(StringComparer.Ordinal);
         foreach(var view in source.Records??Array.Empty<GeneBankRecordView>())
         {
@@ -659,6 +661,7 @@ internal sealed class GeneBankViewModel : ObservableObject
             var item=new GeneBankRecordItem(view,favoriteIds.Contains(view.RecordId),text);
             item.BatchSelected=previousBatch.Contains(view.RecordId);
             allItems.Add(item);
+            itemsById[view.RecordId]=item;
         }
         batchSelectedIds.RemoveWhere(id=>!seen.Contains(id));
         compareOrder.RemoveAll(id=>!seen.Contains(id));
@@ -1309,7 +1312,7 @@ internal sealed class GeneBankViewModel : ObservableObject
             {
                 counts.Completed++;
                 if(viewMode==GeneBankViewMode.Favorites)AutoFavorite(result.AffectedRecordIds);
-                ReloadSource();
+                ReloadBatchSource(rebuildInventory:true);
                 counts.Remaining=queue.Count;
                 continue;
             }
@@ -1470,7 +1473,7 @@ internal sealed class GeneBankViewModel : ObservableObject
                     {
                         counts.Completed++;
                         queue.Dequeue();
-                        ReloadSource();
+                        ReloadBatchSource(rebuildInventory:false);
                         ProcessWithdrawBatch(queue,counts);
                     },
                     ()=>
@@ -1485,7 +1488,7 @@ internal sealed class GeneBankViewModel : ObservableObject
             {
                 counts.Completed++;
                 queue.Dequeue();
-                ReloadSource();
+                ReloadBatchSource(rebuildInventory:false);
                 counts.Remaining=queue.Count;
                 continue;
             }
@@ -1580,7 +1583,7 @@ internal sealed class GeneBankViewModel : ObservableObject
                                 {
                                     state.Completed++;
                                     state.TriedPairs.Clear();
-                                    ReloadSource();
+                                    ReloadBatchSource(rebuildInventory:false);
                                     ProcessMerge(state);
                                 },
                                 ()=>
@@ -1594,7 +1597,7 @@ internal sealed class GeneBankViewModel : ObservableObject
                         {
                             state.Completed++;
                             state.TriedPairs.Clear();
-                            ReloadSource();
+                            ReloadBatchSource(rebuildInventory:false);
                             progressed=true;
                             break;
                         }
@@ -1610,7 +1613,7 @@ internal sealed class GeneBankViewModel : ObservableObject
                         if(IsMergeProtectedForbidden(result.ErrorCode))
                         {
                             state.SkippedProtected++;
-                            ReloadSource();
+                            ReloadBatchSource(rebuildInventory:false);
                             progressed=true;
                             break;
                         }
@@ -1763,7 +1766,7 @@ internal sealed class GeneBankViewModel : ObservableObject
 
     private GeneBankRecordItem? FindItem(string? recordId)=>recordId==null
         ?null
-        :allItems.FirstOrDefault(item=>item.RecordId==recordId);
+        :itemsById.TryGetValue(recordId,out var item)?item:null;
 
     private string RequestId()=>requestIdFactory();
 
@@ -1874,6 +1877,17 @@ internal sealed class GeneBankViewModel : ObservableObject
     private void ReloadSource()
     {
         Refresh();
+    }
+
+    /// <summary>
+    /// 批量操作逐项成功后仅重载权威视图模型，避免每一项都重建筛选选项并向界面广播全量通知；
+    /// 批量结束仍走一次完整 <see cref="Refresh"/> 统一刷新筛选、背包与界面状态。
+    /// </summary>
+    private void ReloadBatchSource(bool rebuildInventory)
+    {
+        source=SafeSource();
+        RebuildItems();
+        if(rebuildInventory)RebuildInventory();
     }
 
     private void SetStatus(string? message)

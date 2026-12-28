@@ -166,10 +166,14 @@ internal sealed class HostBreedingService
     }
 
     private bool TryScan(IReadOnlyList<ObservedInventorySlot> extraSlots,CoreSaveState state,
+        bool includeWorld,
         out GeneticInventorySnapshot snapshot,out IReadOnlyList<ObservedInventorySlot> observations)
     {
-        var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,
-            out observations,extraSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+        var scan=includeWorld
+            ?SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,
+                out observations,extraSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions)
+            :SmapiJointInventoryScanner.ScanPlayerInventory(player,saveId,0,core.Bindings,state.Lifecycle.Find,
+                out observations,extraSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
         if(scan.Snapshot==null||scan.Issues.Count!=0)
         {
             snapshot=null!;
@@ -337,7 +341,7 @@ internal sealed class HostBreedingService
         CoreSaveState current,GeneticInventorySnapshot baseline,IReadOnlyList<ObservedInventorySlot> observations,
         HostBreedingState beforeState,IReadOnlyList<ObservedInventorySlot> beforeSlots,
         Func<HostJointInventoryContext,HostBreedingPlanOutcome,IReadOnlyList<ObservedInventorySlot>,
-            IRecoverableGeneticInventoryAdapter?>? customFactory=null)
+            IRecoverableGeneticInventoryAdapter?>? customFactory=null,bool includeWorld=true)
     {
         if(outcome==null)return new(HostOperationStatus.Rejected,"host.breeding.plan_invalid");
         if(outcome.Status!=HostBreedingPlanStatus.Prepared||outcome.Core==null||outcome.Inventory==null||
@@ -360,7 +364,7 @@ internal sealed class HostBreedingService
                     outcome.OutputTemplates,moneyBefore,moneyAfter));
         if(status==JointCommitStatus.Committed)
         {
-            if(!TryVerifyPostCommit(outcome,afterState,afterSlots,moneyBefore,moneyAfter,out _))
+            if(!TryVerifyPostCommit(outcome,afterState,afterSlots,moneyBefore,moneyAfter,includeWorld,out _))
             {
                 session.BlockTransactions();
                 return new(HostOperationStatus.RecoveryRequired,"host.breeding.post_commit_mismatch");
@@ -378,7 +382,8 @@ internal sealed class HostBreedingService
     }
 
     private bool TryVerifyPostCommit(HostBreedingPlanOutcome outcome,HostBreedingState afterState,
-        IReadOnlyList<ObservedInventorySlot> afterSlots,int moneyBefore,int moneyAfter,out string? error)
+        IReadOnlyList<ObservedInventorySlot> afterSlots,int moneyBefore,int moneyAfter,bool includeWorld,
+        out string? error)
     {
         error=null;
         var raw=session.Store.Read();
@@ -409,8 +414,11 @@ internal sealed class HostBreedingService
             error="host.breeding.post_commit_money";
             return false;
         }
-        var scan=SmapiJointInventoryScanner.Scan(player,saveId,outcome.Projected!.Revision,core.Bindings,
-            state.Lifecycle.Find,out _,afterSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
+        var scan=includeWorld
+            ?SmapiJointInventoryScanner.Scan(player,saveId,outcome.Projected!.Revision,core.Bindings,
+                state.Lifecycle.Find,out _,afterSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions)
+            :SmapiJointInventoryScanner.ScanPlayerInventory(player,saveId,outcome.Projected!.Revision,core.Bindings,
+                state.Lifecycle.Find,out _,afterSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
         if(scan.Snapshot==null||!scan.Snapshot.Slots.ToHashSet().SetEquals(outcome.Projected.Slots))
         {
             error="host.breeding.post_commit_inventory";
@@ -611,12 +619,12 @@ internal sealed class HostBreedingService
         var ids=DeriveIds(request,raw.Revision,stateRevision);
         if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
-        if(!TryScan(beforeSlots,current,out var baseline,out var observations))
+        if(!TryScan(beforeSlots,current,false,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
         var planner=CreatePlanner();
         var outcome=planner.PlanNursery(request,source,Array.Empty<HostBreedingEmptySlot>(),baseline,ids,
             NowTime(),moneyBefore,CurrentEnvironment());
-        return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots);
+        return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots,includeWorld:false);
     }
 
     private HostBreedingPlanner CreatePlanner()=>
@@ -713,7 +721,7 @@ internal sealed class HostBreedingService
                 if(!TryBuildSlots(current,state,null,out var previewSlots,out _,out error))
                     return new(HostGameplayQuoteStatus.Unavailable,error??"host.breeding.unavailable",null,
                         raw.Revision,stateRevision);
-                if(!TryScan(previewSlots,current,out _,out _))
+                if(!TryScan(previewSlots,current,false,out _,out _))
                     return new(HostGameplayQuoteStatus.Blocked,"host.breeding.inventory_unavailable",null,
                         raw.Revision,stateRevision);
                 // Nursery outputs are stored in the breeding batch; backpack capacity is checked on claim.
@@ -846,7 +854,7 @@ internal sealed class HostBreedingService
             return startUnlockFailure!;
         if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
-        if(!TryScan(beforeSlots,current,out var baseline,out var observations))
+        if(!TryScan(beforeSlots,current,false,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
         var ids=DeriveIds(request,raw.Revision,stateRevision);
         var firstRecord=current.Lifecycle.Find(firstSource.MaterialId)?.Record
@@ -920,7 +928,7 @@ internal sealed class HostBreedingService
         var planner=CreatePlanner();
         var outcome=planner.PlanStart(normalized,kind,sources,attempts,baseline,ids,NowTime(),
             Game1.stats.DaysPlayed,player.Money,CurrentEnvironment());
-        return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots);
+        return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots,includeWorld:false);
     }
 
     private HostBreedingOperationResult SubmitClaim(HostBreedingRequest request)
@@ -939,13 +947,13 @@ internal sealed class HostBreedingService
             return claimUnlockFailure!;
         if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
-        if(!TryScan(beforeSlots,current,out var baseline,out var observations))
+        if(!TryScan(beforeSlots,current,false,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
         var ids=DeriveIds(request,raw.Revision,stateRevision);
         var planner=CreatePlanner();
         var outcome=planner.PlanClaim(request,BuildOutputTargets(current),baseline,ids,NowTime(),
             Game1.stats.DaysPlayed);
-        return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots);
+        return ExecuteOutcome(outcome,current,baseline,observations,state,beforeSlots,includeWorld:false);
     }
 
     private HostBreedingOperationResult SubmitUproot(HostBreedingRequest request)
@@ -1032,7 +1040,7 @@ internal sealed class HostBreedingService
             target.Merge?target.BindingRaw:null);
         if(!TryBuildSlots(current,state,null,out var beforeSlots,out _,out error))
             return Reject(error??"host.breeding.unavailable",HostOperationStatus.Unavailable);
-        if(!TryScan(beforeSlots,current,out var baseline,out var observations))
+        if(!TryScan(beforeSlots,current,true,out var baseline,out var observations))
             return Reject("host.breeding.inventory_unavailable",HostOperationStatus.Unavailable);
         var cropAddress=HostPlantSite.Address(location,new Vector2(request.TileX,request.TileY),dirt);
         var ids=DeriveIds(request,raw.Revision,stateRevision);

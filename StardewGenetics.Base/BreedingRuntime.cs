@@ -367,7 +367,10 @@ internal sealed class BreedingRuntime : IBreedingOperations
         return result.AsReadOnly();
     }
 
-    internal BreedingViewSource BuildViewSource()
+    internal BreedingViewSource BuildViewSource()=>BuildViewSource(includeInventory:true);
+    private BreedingViewSource BuildBatchViewSource()=>BuildViewSource(includeInventory:false);
+
+    private BreedingViewSource BuildViewSource(bool includeInventory)
     {
         if(!saveLoaded)return BreedingViewSource.Unavailable();
         var codexState=codexRuntime.Session.State;
@@ -419,7 +422,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
         return new BreedingViewSource(HostBreedingReadStatus.Available,null,snapshot.CoreRevision,
             snapshot.BreedingRevision,snapshot.CurrentDay,canWrite,false,
             readOnlyReason,
-            snapshot.Batches??Array.Empty<HostBreedingBatchView>(),BuildInventory(),codexState,difficulty,
+            snapshot.Batches??Array.Empty<HostBreedingBatchView>(),
+            includeInventory?BuildInventory():Array.Empty<BreedingInventoryItem>(),codexState,difficulty,
             saveGeneration,codexRevision);
     }
 
@@ -448,7 +452,8 @@ internal sealed class BreedingRuntime : IBreedingOperations
             saveScopeProvider:()=>Context.IsWorldReady?Constants.SaveFolderName??"default":"default",
             varietyNameResolver:VarietyNameResolver,
             skillLevelProvider:CurrentSkillLevel,
-            liveConfigProvider:()=>Config);
+            liveConfigProvider:()=>Config,
+            batchSourceReader:BuildBatchViewSource);
     }
 
     /// <summary>读取当前权威遗传学等级；SpaceCore 未注册或档案未就绪时返回 null，由技术权限按 fail-closed 拒绝。</summary>

@@ -1112,6 +1112,8 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.False(journal.RecordOrdinaryHarvestOutputs("tx",new[]{ordinary},cropEvidence));
         var loaded=Open();
         Assert.True(loaded.HasOrdinaryHarvestOutputs);
+        Assert.False(loaded.TryGetCheckpointBoundary("not-a-checkpoint",out _,out var boundaryHasOrdinary));
+        Assert.True(boundaryHasOrdinary);
         Assert.Equal(ordinary,Assert.Single(loaded.ReadOrdinaryHarvestOutputs("tx")));
         Assert.Equal(cropEvidence,loaded.GetHarvestMutationEvidence("tx"));
         Assert.Empty(loaded.ReadOrdinaryHarvestOutputs("other"));
@@ -1945,8 +1947,9 @@ public sealed class HostRecoveryJournalTests : IDisposable
         Assert.True(Open().MatchesCheckpoint(final));
         foreach(string checkpoint in new[]{firstCheckpoint,maturity,offspring})
         {
-            Assert.True(Open().TryGetCheckpointBoundary(checkpoint,out var boundary));
+            Assert.True(Open().TryGetCheckpointBoundary(checkpoint,out var boundary,out var hasOrdinary));
             Assert.Equal(1,boundary);
+            Assert.False(hasOrdinary);
         }
         Assert.False(Open().TryGetCheckpointBoundary(transfer,out _));
 

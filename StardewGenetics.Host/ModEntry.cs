@@ -3464,7 +3464,9 @@ public sealed class ModEntry : Mod
             if(Context.ScreenId==0&&Context.IsMainPlayer)
             {
                 // InventoryChanged may be coalesced or a quick save may precede it.
+                long registerStarted=PerformanceDiagnostics.Start();
                 if(Game1.player!=null)TryRegisterFounders(Game1.player,includeWorld:true,atSaveBoundary:true);
+                PerformanceDiagnostics.Stop("host.save.founders.ms",registerStarted);
                 startup?.NotifySaveSessionChanged(HostSaveSessionState.Saving);
                 if(Context.IsMultiplayer)
                 {
@@ -3487,6 +3489,8 @@ public sealed class ModEntry : Mod
             if(unresolvedRemote)return;
             var savingPlayer=Game1.player??throw new InvalidOperationException("Missing player for genetics checkpoint staging.");
             bool allowConfirmation=save?.CanBeginTransaction==true;
+            bool hasOrdinaryHarvestOutputs=false;
+            long saveStarted=PerformanceDiagnostics.Start();
             saveLifecycle.RunSave(()=>
             {
                 // 游标不是可依赖的持久容器。正常菜单关闭前应归还物品；
@@ -3503,11 +3507,18 @@ public sealed class ModEntry : Mod
                 if(!ReferenceEquals(savingPlayer,Game1.player))
                     throw new InvalidOperationException("Player changed during genetics checkpoint staging.");
                 // 游戏保存前先保留可信的 Core-only 后继指纹；失败冻结存档写入而不伪造已持久化证据。
-                if(recoveryJournal!=null&&recoveryJournal.IntentCount>0&&
-                    !recoveryJournal.TryGetCheckpointBoundary(checkpoint,out _)&&
-                    !recoveryJournal.TryRecordCoreOnlyAdvance(checkpoint))
-                    throw new InvalidOperationException("Unproven Core-only checkpoint advance.");
+                long boundaryStarted=PerformanceDiagnostics.Start();
+                if(recoveryJournal!=null&&recoveryJournal.IntentCount>0)
+                {
+                    if(recoveryJournal.TryGetCheckpointBoundary(checkpoint,out _,out var ordinaryAtBoundary))
+                        hasOrdinaryHarvestOutputs=ordinaryAtBoundary;
+                    else if(!recoveryJournal.TryRecordCoreOnlyAdvance(checkpoint))
+                        throw new InvalidOperationException("Unproven Core-only checkpoint advance.");
+                }
+                PerformanceDiagnostics.Stop("host.save.boundary.ms",boundaryStarted);
+                long omissionsStarted=PerformanceDiagnostics.Start();
                 var omissions=CaptureGroundSaveOmissions(checkpoint);
+                PerformanceDiagnostics.Stop("host.save.omissions.ms",omissionsStarted);
                 string? omissionRaw=omissions?.Encode();
                 // 同一玩家主存档同时序列化检查点和本次省略证明；没有掉落时清除上一份证明。
                 if(omissionRaw==null)savingPlayer.modData.Remove(GroundSaveOmissionsKey);
@@ -3518,34 +3529,56 @@ public sealed class ModEntry : Mod
                 string? saveFolder=Constants.SaveFolderName;
                 if(string.IsNullOrWhiteSpace(saveFolder))
                     throw new InvalidOperationException("Missing save identity for checkpoint staging.");
+                long checkpointStageStarted=PerformanceDiagnostics.Start();
                 HostCheckpointStorage.Stage(saveFolder,checkpoint,
                     value=>savingPlayer.modData[EmbeddedCheckpointKey]=value,
                     ()=>savingPlayer.modData.TryGetValue(EmbeddedCheckpointKey,out var staged)?staged:null);
+                PerformanceDiagnostics.Stop("host.save.checkpoint_stage.ms",checkpointStageStarted);
                 // 保存前只读预检：仍保留日志。只有全部实体证据通过才暂存本次唯一标记。
+                long confirmationStarted=PerformanceDiagnostics.Start();
                 if(allowConfirmation&&recoveryJournal?.IntentCount>0)
                 {
-                    try
+                    if(!hasOrdinaryHarvestOutputs)
                     {
-                        if(TryConfirmLiveJournal(checkpoint,clearJournal:false,omissions:omissions))
+                        // 当前日志不含普通收获产物证据，无需在游戏写盘前执行完整确认预检。
+                        // QuickSave 由加载真实检查点的确认路径核验；普通保存只写入本次唯一标记，
+                        // 由 OnSaved 读取真实主存档并统一确认和清理日志。
+                        if(quickSaveLifecycle==null)
                         {
                             string confirmation=Guid.NewGuid().ToString("N");
-                            if(recoveryJournal.HasOrdinaryHarvestOutputs&&
-                                !recoveryJournal.TryStageOrdinarySaveConfirmation(checkpoint,confirmation))
-                                throw new InvalidOperationException("Ordinary harvest save confirmation staging failed.");
                             savingPlayer.modData[SaveConfirmationKey]=confirmation;
                             if(savingPlayer.modData.TryGetValue(SaveConfirmationKey,out var written)&&written==confirmation)
                                 pendingJournalConfirmation=(checkpoint,confirmation,omissionRaw);
                         }
                     }
-                    catch(Exception ex)
+                    else
                     {
-                        Monitor.Log($"Genetics save confirmation precheck unavailable; recovery journal retained: {ex.Message}",LogLevel.Warn);
+                        try
+                        {
+                            if(TryConfirmLiveJournal(checkpoint,clearJournal:false,omissions:omissions))
+                            {
+                                string confirmation=Guid.NewGuid().ToString("N");
+                                if(!recoveryJournal.TryStageOrdinarySaveConfirmation(checkpoint,confirmation))
+                                    throw new InvalidOperationException("Ordinary harvest save confirmation staging failed.");
+                                savingPlayer.modData[SaveConfirmationKey]=confirmation;
+                                if(savingPlayer.modData.TryGetValue(SaveConfirmationKey,out var written)&&written==confirmation)
+                                    pendingJournalConfirmation=(checkpoint,confirmation,omissionRaw);
+                            }
+                        }
+                        catch(Exception ex)
+                        {
+                            Monitor.Log($"Genetics save confirmation precheck unavailable; recovery journal retained: {ex.Message}",LogLevel.Warn);
+                        }
                     }
                 }
+                PerformanceDiagnostics.Stop("host.save.confirmation.ms",confirmationStarted);
             });
+            PerformanceDiagnostics.Stop("host.save.run.ms",saveStarted);
             // The game has not serialized yet. Persist recovery evidence once at
             // this boundary, after any checkpoint/ordinary-output confirmation staging.
+            long flushStarted=PerformanceDiagnostics.Start();
             recoveryJournal?.FlushSessionEvidence();
+            PerformanceDiagnostics.Stop("host.save.flush.ms",flushStarted);
         }
         catch(Exception ex)
         {

@@ -82,6 +82,57 @@ internal static class SmapiJointInventoryScanner
         }
     }
 
+    /// <summary>
+    /// 仅扫描主玩家背包槽并合并调用方提供的虚拟容器槽位；用于只读写玩家背包的联合事务，
+    /// 避免每次都遍历已加载地图、机器、作物和地面掉落。观察范围不包含游标与地图容器。
+    /// </summary>
+    internal static InventoryScanResult ScanPlayerInventory(Farmer player,string saveId,long revision,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
+        out IReadOnlyList<ObservedInventorySlot> observations,
+        IReadOnlyList<ObservedInventorySlot>? additionalSlots=null,
+        Func<string,TrackedCarrier?>? findCarrier=null,
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance=null)
+    {
+        if(!PerformanceDiagnostics.Enabled)
+            return ScanPlayerInventoryCore(player,saveId,revision,bindings,find,out observations,
+                additionalSlots,findCarrier,inheritance);
+        long started=PerformanceDiagnostics.Start();
+        try{return ScanPlayerInventoryCore(player,saveId,revision,bindings,find,out observations,
+            additionalSlots,findCarrier,inheritance);}
+        finally
+        {
+            PerformanceDiagnostics.Increment("host.inventory.scan.player");
+            PerformanceDiagnostics.Stop("host.inventory.scan.player.ms",started);
+        }
+    }
+
+    private static InventoryScanResult ScanPlayerInventoryCore(Farmer player,string saveId,long revision,
+        SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
+        out IReadOnlyList<ObservedInventorySlot> observations,
+        IReadOnlyList<ObservedInventorySlot>? additionalSlots,
+        Func<string,TrackedCarrier?>? findCarrier,
+        StardewGenetics.Core.Inheritance.InheritanceDefinitionRegistry? inheritance)
+    {
+        observations=Array.Empty<ObservedInventorySlot>();
+        if(!Context.IsMainPlayer||!ReferenceEquals(player,Game1.player))
+            return new(null,new[]{new InventoryScanIssue(
+                new(SmapiInventoryScanner.AdapterId,"player:unavailable","0"),"not-main-player")});
+
+        ArgumentNullException.ThrowIfNull(bindings);
+        ArgumentNullException.ThrowIfNull(find);
+
+        var observed=new List<ObservedInventorySlot>();
+        observed.AddRange(SmapiItemContainer.Player(player,bindings).Read());
+        if(additionalSlots!=null)observed.AddRange(additionalSlots);
+        observations=Array.AsReadOnly(observed
+            .OrderBy(slot=>slot.Address.ContainerId,StringComparer.Ordinal)
+            .ThenBy(slot=>slot.Address.SlotId,StringComparer.Ordinal)
+            .ToArray());
+
+        return InventoryScan.Scan(SmapiInventoryScanner.AdapterId,revision,saveId,
+            observations,find,null,findCarrier,inheritance);
+    }
+
     private static InventoryScanResult ScanCore(Farmer player,string saveId,long revision,
         SpeciesBindings bindings,Func<string,TrackedMaterial?> find,
         out IReadOnlyList<ObservedInventorySlot> observations,

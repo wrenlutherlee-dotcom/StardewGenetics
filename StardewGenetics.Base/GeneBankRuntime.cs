@@ -567,7 +567,6 @@ internal sealed class GeneBankRuntime : IGeneBankOperations
             var result=bankApi.SubmitGeneBankOperation(BaseOfficialContent.OwnerId,request);
             if(result.Status is HostOperationStatus.Completed or HostOperationStatus.Reused)
             {
-                InvalidateHostCache();
                 if(status.Role==HostMultiplayerRole.Host&&Context.IsMultiplayer)SendHostSnapshot();
                 pendingUiRefresh=true;
             }

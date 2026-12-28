@@ -299,7 +299,7 @@ internal sealed class HostGeneBankService
             !HostGeneBankInvariant.Validate(bank,state,core.Bindings,out _,core.InheritanceDefinitions))return false;
         if(outcome.CoreOnly||outcome.Projected==null)return true;
         var bankSlots=HostGeneBankObservation.Build(saveId,bank,core.Bindings,state.Lifecycle.Find);
-        var scan=SmapiJointInventoryScanner.Scan(player,saveId,outcome.Projected.Revision,core.Bindings,
+        var scan=SmapiJointInventoryScanner.ScanPlayerInventory(player,saveId,outcome.Projected.Revision,core.Bindings,
             state.Lifecycle.Find,out _,bankSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
         return scan.Snapshot!=null&&scan.Snapshot.Slots.ToHashSet().SetEquals(outcome.Projected.Slots);
     }
@@ -339,7 +339,7 @@ internal sealed class HostGeneBankService
             else
             {
                 var bankSlots=HostGeneBankObservation.Build(saveId,bank,core.Bindings,state.Lifecycle.Find);
-                var scan=SmapiJointInventoryScanner.Scan(player,saveId,0,core.Bindings,state.Lifecycle.Find,
+                var scan=SmapiJointInventoryScanner.ScanPlayerInventory(player,saveId,0,core.Bindings,state.Lifecycle.Find,
                     out var observed,bankSlots,state.Lifecycle.FindCarrier,core.InheritanceDefinitions);
                 if(scan.Snapshot==null)
                     return new(HostOperationStatus.Unavailable,"host.bank.inventory_unavailable");
@@ -472,7 +472,7 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
             var revision=physicalApplied?projected.Revision:baseline.Revision;
             var find=physicalApplied?context.Candidate:context.Current;
             var slots=physicalApplied?afterSlots:beforeSlots;
-            var scan=SmapiJointInventoryScanner.Scan(player,saveId,revision,bindings,find,out _,slots,
+            var scan=SmapiJointInventoryScanner.ScanPlayerInventory(player,saveId,revision,bindings,find,out _,slots,
                 physicalApplied?context.CandidateCarrier:context.CurrentCarrier,context.Inheritance);
             return scan.Snapshot??throw new InvalidOperationException("Invalid gene bank physical inventory.");
         }
@@ -480,7 +480,7 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
         bool VerifyAfter()
         {
             var revision=projected.Revision;
-            var scan=SmapiJointInventoryScanner.Scan(player,saveId,revision,bindings,context.Candidate,out _,afterSlots,
+            var scan=SmapiJointInventoryScanner.ScanPlayerInventory(player,saveId,revision,bindings,context.Candidate,out _,afterSlots,
                 context.CandidateCarrier,context.Inheritance);
             return scan.Snapshot!=null&&scan.Snapshot.Slots.ToHashSet().SetEquals(projected.Slots);
         }
@@ -503,7 +503,7 @@ internal sealed class HostGeneBankRuntimeAdapter : IRecoverableGeneticInventoryA
 
         IReadOnlyList<PlayerSlotWrite>? PrepareWrites(GeneticInventoryPlan plan)
         {
-            var scan=SmapiJointInventoryScanner.Scan(player,saveId,baseline.Revision,bindings,context.Current,
+            var scan=SmapiJointInventoryScanner.ScanPlayerInventory(player,saveId,baseline.Revision,bindings,context.Current,
                 out var observations,beforeSlots,context.CurrentCarrier,context.Inheritance);
             if(scan.Snapshot==null||scan.Snapshot.Slots.Count!=baseline.Slots.Count||
                 !scan.Snapshot.Slots.ToHashSet().SetEquals(baseline.Slots))return null;

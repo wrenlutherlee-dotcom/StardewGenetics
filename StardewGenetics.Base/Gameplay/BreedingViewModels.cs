@@ -306,6 +306,7 @@ internal sealed class BreedingUsePredictionRowItem
 internal sealed class BreedingWorkbenchViewModel : ObservableObject
 {
     private readonly Func<BreedingViewSource> sourceReader;
+    private readonly Func<BreedingViewSource>? batchSourceReader;
     private readonly IGeneticsQuery? query;
     private readonly GeneticsCatalog? catalog;
     private BreedingContentPack config;
@@ -369,9 +370,11 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         Func<string>? saveScopeProvider=null,
         Func<GeneticRecord,string?>? varietyNameResolver=null,
         Func<int?>? skillLevelProvider=null,
-        Func<BreedingContentPack?>? liveConfigProvider=null)
+        Func<BreedingContentPack?>? liveConfigProvider=null,
+        Func<BreedingViewSource>? batchSourceReader=null)
     {
         this.sourceReader=sourceReader??throw new ArgumentNullException(nameof(sourceReader));
+        this.batchSourceReader=batchSourceReader;
         this.query=query;
         this.catalog=catalog;
         this.config=config??throw new ArgumentNullException(nameof(config));
@@ -1048,6 +1051,13 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         else if(string.IsNullOrEmpty(statusMessage))
             statusMessage=text.Text("workbench.status.ready");
         NotifyAll();
+    }
+
+    private BreedingViewSource ReadBatchSource(Func<BreedingViewSource> reader)
+    {
+        var source=reader()??BreedingViewSource.Unavailable();
+        sourceCache=source;
+        return source;
     }
 
     private static bool IsRelevantItem(BreedingInventoryItem? item)=>
@@ -2000,13 +2010,15 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
         try
         {
             NotifyAll();
+            var reader=batchSourceReader??sourceReader;
             foreach(string batchId in candidates)
             {
-                Refresh();
-                var current=batches.FirstOrDefault(entry=>string.Equals(entry.Batch.BatchId,batchId,StringComparison.Ordinal));
-                if(current==null||current.Batch.Status!=HostBreedingBatchStatus.Ready||
-                    current.Batch.RemainingOutputCount<=0||!Source().CanWrite)continue;
-                var source=Source();
+                var source=ReadBatchSource(reader);
+                var current=(source.Batches??Array.Empty<HostBreedingBatchView>())
+                    .FirstOrDefault(batch=>string.Equals(batch.BatchId,batchId,StringComparison.Ordinal));
+                if(source.Status!=HostBreedingReadStatus.Available||current==null||
+                    current.Status!=HostBreedingBatchStatus.Ready||
+                    current.RemainingOutputCount<=0||!source.CanWrite)continue;
                 var request=new HostBreedingRequest(
                     RequestId:Guid.NewGuid().ToString("N"),
                     Action:HostBreedingAction.ClaimBatch,
@@ -2023,17 +2035,21 @@ internal sealed class BreedingWorkbenchViewModel : ObservableObject
                 }
                 claimedBatches++;
                 claimedOutputs+=Math.Max(0,result.CreatedCount);
-                cache.Clear();
-                ClearPredictionResult();
-                Refresh();
-                var after=batches.FirstOrDefault(entry=>string.Equals(entry.Batch.BatchId,batchId,StringComparison.Ordinal));
-                if(after!=null&&after.Batch.Status==HostBreedingBatchStatus.Ready&&after.Batch.RemainingOutputCount>0)
+                var afterSource=ReadBatchSource(reader);
+                var after=(afterSource.Batches??Array.Empty<HostBreedingBatchView>())
+                    .FirstOrDefault(batch=>string.Equals(batch.BatchId,batchId,StringComparison.Ordinal));
+                if(after!=null&&after.Status==HostBreedingBatchStatus.Ready&&after.RemainingOutputCount>0)
                 {
                     // 事务成功但该批次仍有剩余产物（空槽不足导致的部分领取）：停止后续批次。
                     stopReason=ResolveError("host.breeding.no_space");
                     lastError=stopReason;
                     break;
                 }
+            }
+            if(claimedBatches>0)
+            {
+                cache.Clear();
+                ClearPredictionResult();
             }
         }
         finally
@@ -2296,5 +2312,3 @@ internal static class BreedingRuleSelector
         return null;
     }
 }
-
-
