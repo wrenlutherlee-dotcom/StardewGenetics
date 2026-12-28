@@ -646,6 +646,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private sealed record HistoryFrame(string PreviousFingerprint,Entry Entry);
     private sealed record ValidatedHistory(HistoryCursor Cursor,byte[] PrefixDigest,
         Entry[] Entries,HistoryCursor[] Cursors);
+    private sealed record MatchedCheckpoint(string Saved,TransactionCheckpoint Checkpoint,
+        Entry Completed,IReadOnlyList<Entry> PriorEntries,bool AllowUnrecordedAdvance);
     private sealed record Entry(string SaveId,JointInventoryIntent Intent,InventoryApplyState State,
         bool CoreCompleted=false,Entry? Previous=null,Entry[]? History=null,
         string? BeforeCheckpointFingerprint=null,HostHarvestMutationEvidence? HarvestMutation=null,HostPlantingMutationEvidence? PlantingMutation=null,
@@ -712,6 +714,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private readonly Dictionary<string,string> checkpointFingerprintCache=new(ReferenceEqualityComparer.Instance);
     private readonly ConditionalWeakTable<TransactionCheckpoint,object> liveCheckpoints=new();
     private readonly ConditionalWeakTable<CoreSaveSnapshot,string> encodedSnapshotCache=new();
+    private readonly ConditionalWeakTable<TransactionCheckpoint,Dictionary<long,TransactionReceipt>> receiptIndexCache=new();
+    private readonly List<MatchedCheckpoint> matchedCheckpoints=new();
     internal HostJointRecoveryJournal(string path,string saveId,IHostRecoveryFileSystem? files=null)
     {
         this.path=path;
@@ -767,6 +771,7 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     {
         candidateCache.Clear();
         unpackCache.Clear();
+        matchedCheckpoints.Clear();
     }
 
     private sealed class OperationScope:IDisposable
@@ -2434,6 +2439,22 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
     private bool MatchesCheckpoint(string saved,TransactionCheckpoint checkpoint,Entry completed,
         IReadOnlyList<Entry> priorEntries,bool allowUnrecordedAdvance=false)
     {
+        if(operationScopeDepth>0)
+        {
+            for(int index=0;index<matchedCheckpoints.Count;index++)
+            {
+                var cached=matchedCheckpoints[index];
+                if(ReferenceEquals(cached.Saved,saved)&&
+                    ReferenceEquals(cached.Checkpoint,checkpoint)&&
+                    ReferenceEquals(cached.Completed,completed)&&
+                    ReferenceEquals(cached.PriorEntries,priorEntries)&&
+                    cached.AllowUnrecordedAdvance==allowUnrecordedAdvance)
+                {
+                    PerformanceDiagnostics.Increment("host.checkpoint.match_cache_hit");
+                    return true;
+                }
+            }
+        }
         if(!completed.CoreCompleted||completed.State!=InventoryApplyState.Applied)return false;
         var prepared=completed.Intent.Core;
         long committedRevision=prepared.ExpectedRevision+1;
@@ -2461,7 +2482,8 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 return false;
         }
 
-        var receipts=checkpoint.Receipts.ToDictionary(r=>r.Revision);
+        var receipts=receiptIndexCache.GetValue(checkpoint,static value=>
+            value.Receipts.ToDictionary(receipt=>receipt.Revision));
         var jointRevisions=new HashSet<long>();
         foreach(var item in priorEntries.Append(completed))
         {
@@ -2486,7 +2508,14 @@ internal sealed class HostJointRecoveryJournal : IJointInventoryRecoveryStore,IH
                 (!jointRevisions.Contains(receipt.Revision)&&!IsCoreOnlyReceipt(receipt)))return false;
             last=receipt.Revision;
         }
-        return last==checkpoint.State.Revision;
+        if(last!=checkpoint.State.Revision)return false;
+        if(operationScopeDepth>0)
+        {
+            if(matchedCheckpoints.Count>=16)matchedCheckpoints.RemoveAt(0);
+            matchedCheckpoints.Add(new(saved,checkpoint,completed,priorEntries,
+                allowUnrecordedAdvance));
+        }
+        return true;
     }
 
     private static bool IsCoreOnlyReceipt(TransactionReceipt receipt)

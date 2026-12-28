@@ -41,9 +41,15 @@ public static class GeneticInventoryValidation
     public static bool TryProject(GeneticInventorySnapshot snapshot,GeneticInventoryPlan plan,out GeneticInventorySnapshot? next)
     {
         next=null;
-        if(!Valid(snapshot)||plan==null||!Text(plan.TransactionId)||plan.AdapterId!=snapshot.AdapterId||
-            plan.ExpectedRevision!=snapshot.Revision||snapshot.Revision==long.MaxValue||plan.Changes==null||plan.Changes.Count==0)return false;
-        var slots=snapshot.Slots.ToDictionary(s=>s.Address);
+        if(snapshot==null||!Text(snapshot.AdapterId)||snapshot.Revision<0||snapshot.Slots==null||
+            plan==null||!Text(plan.TransactionId)||plan.AdapterId!=snapshot.AdapterId||
+            plan.ExpectedRevision!=snapshot.Revision||snapshot.Revision==long.MaxValue||
+            plan.Changes==null||plan.Changes.Count==0)return false;
+        var slots=new Dictionary<InventoryAddress,GeneticInventorySlot>(snapshot.Slots.Count);
+        var materials=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var slot in snapshot.Slots)
+            if(!Slot(slot,snapshot.AdapterId)||!slots.TryAdd(slot.Address,slot)||!materials.Add(slot.MaterialId))
+                return false;
         var changed=new HashSet<InventoryAddress>();
         foreach(var change in plan.Changes)
         {
@@ -57,12 +63,22 @@ public static class GeneticInventoryValidation
                 change.OutputQuality!=null&&(!outputMetadataAllowed||
                     change.OutputQuality is not (0 or 1 or 2 or 4))||
                 change.After!=null&&(!Slot(change.After,snapshot.AdapterId)||change.After.Address!=change.Address))return false;
-            if(change.After==null)slots.Remove(change.Address);else slots[change.Address]=change.After;
+            if(change.After==null)
+            {
+                slots.Remove(change.Address);
+            }
+            else
+            {
+                slots[change.Address]=change.After;
+            }
         }
+        // 只检查候选的最终材料唯一性；计划中的多次变更允许中间状态临时复用材料身份。
+        var finalMaterials=new HashSet<string>(StringComparer.Ordinal);
+        if(!slots.Values.All(slot=>finalMaterials.Add(slot.MaterialId)))return false;
+        // 输入槽位与每个变更后的槽位均已校验且最终地址/材料唯一，排序后直接构造候选，无需二次全量验证。
         var candidate=new GeneticInventorySnapshot(snapshot.AdapterId,snapshot.Revision+1,
             Array.AsReadOnly(slots.Values.OrderBy(s=>s.Address.ContainerId,StringComparer.Ordinal)
                 .ThenBy(s=>s.Address.SlotId,StringComparer.Ordinal).ToArray()));
-        if(!Valid(candidate))return false;
         next=candidate;return true;
     }
 
@@ -70,6 +86,13 @@ public static class GeneticInventoryValidation
     public static bool MatchesLifecycle(GeneticInventorySnapshot snapshot,LifecycleService lifecycle)
     {
         if(!Valid(snapshot)||lifecycle==null)return false;
+        return MatchesLifecycleValidated(snapshot,lifecycle);
+    }
+
+    /// <summary>在调用方已确认库存快照结构有效时仅比对生命周期引用，避免重复全量验证。</summary>
+    internal static bool MatchesLifecycleValidated(GeneticInventorySnapshot? snapshot,LifecycleService? lifecycle)
+    {
+        if(snapshot==null||snapshot.Slots==null||lifecycle==null)return false;
         foreach(var slot in snapshot.Slots)
         {
             var material=lifecycle.Find(slot.MaterialId);

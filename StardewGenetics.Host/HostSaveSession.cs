@@ -64,9 +64,10 @@ internal sealed class HostSaveSession : IDisposable
                 checkpoint=checkpointValue;
                 return checkpointJson;
             }
+            // 会话内回执字典只保存提交时冻结的独立副本，检查点直接引用这些不可变值。
             var value=new TransactionCheckpoint(1,Snapshot,Array.AsReadOnly(receipts.Values
-                .OrderBy(receipt=>receipt.Revision).Select(CopyReceipt).ToArray()));
-            var encoded=TransactionCheckpointCodec.Encode(value);
+                .OrderBy(receipt=>receipt.Revision).ToArray()));
+            var encoded=TransactionCheckpointCodec.EncodeCached(value);
             checkpointRevision=Snapshot.Revision;
             checkpointValue=value;
             checkpointJson=encoded;

@@ -24,8 +24,8 @@ public static class InventoryTransactionValidation
         // 仅做只读比对：当前快照与同一已准备候选的恢复结果在冻结规则集内可复用。
         var before=TransactionStateCache.ReadOnlyState(current,restore);
         if(before==null||
-            !GeneticInventoryValidation.MatchesLifecycle(inventory,before.Lifecycle)||
-            !GeneticInventoryValidation.MatchesLifecycle(candidate!,after.Lifecycle))return false;
+            !GeneticInventoryValidation.MatchesLifecycleValidated(inventory,before.Lifecycle)||
+            !GeneticInventoryValidation.MatchesLifecycleValidated(candidate!,after.Lifecycle))return false;
         // 从库存移除的批次不得仍处于可用状态，除非由宿主另行提供跨容器联合视图。
         var retained=candidate!.Slots.Select(x=>x.MaterialId).ToHashSet(StringComparer.Ordinal);
         foreach(var slot in inventory.Slots)

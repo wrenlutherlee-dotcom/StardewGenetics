@@ -103,7 +103,7 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
             cachedSnapshot=null;
             var before=Read();
             if(!GeneticInventoryValidation.Valid(before)||
-                !before.Slots.ToHashSet().SetEquals(baseline.Slots))
+                !SameSlots(before.Slots,baseline.Slots))
             {
                 CancelUnapplied(plan.TransactionId);
                 return false;
@@ -119,7 +119,7 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
                 cachedSnapshot=null;
                 before=Read();
                 if(!GeneticInventoryValidation.Valid(before)||
-                    !before.Slots.ToHashSet().SetEquals(baseline.Slots))
+                    !SameSlots(before.Slots,baseline.Slots))
                 {
                     CancelUnapplied(plan.TransactionId);
                     return false;
@@ -142,7 +142,7 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
             var after=readPhysical();
             if(!GeneticInventoryValidation.Valid(after)||after.AdapterId!=Id||
                 after.Revision!=projected.Revision||
-                !after.Slots.ToHashSet().SetEquals(projected.Slots))
+                !SameSlots(after.Slots,projected.Slots))
             {
                 faulted=true;
                 return false;
@@ -168,14 +168,27 @@ internal sealed class HostJointInventoryAdapter : IRecoverableGeneticInventoryAd
     {
         if(!GeneticInventoryValidation.Valid(before)||
             before.AdapterId!=baseline.AdapterId||before.Revision!=baseline.Revision||
-            !before.Slots.ToHashSet().SetEquals(baseline.Slots))return false;
+            !SameSlots(before.Slots,baseline.Slots))return false;
         try
         {
             var restored=Read();
             return GeneticInventoryValidation.Valid(restored)&&restored.Revision==baseline.Revision&&
-                restored.Slots.ToHashSet().SetEquals(baseline.Slots);
+                SameSlots(restored.Slots,baseline.Slots);
         }
         catch{return false;}
+    }
+
+    /// <summary>按规范顺序先做零分配逐槽比对，顺序不同时回退到集合比对以保持语义一致。</summary>
+    private static bool SameSlots(IReadOnlyList<GeneticInventorySlot> left,
+        IReadOnlyList<GeneticInventorySlot> right)
+    {
+        if(ReferenceEquals(left,right))return true;
+        if(left==null||right==null||left.Count!=right.Count)return false;
+        bool sameOrder=true;
+        for(int i=0;i<left.Count;i++)
+            if(!Equals(left[i],right[i])){sameOrder=false;break;}
+        if(sameOrder)return true;
+        return left.ToHashSet().SetEquals(right);
     }
 
     private void CancelUnapplied(string transactionId)
