@@ -323,3 +323,9 @@
 - **R1-C**：`CommissionRuntime` 普通任务收尾改为 `FinalizeNormalQuest` + 周期本地对账，原版完成未确认时保留进度 0 自动重试，好感使用 `StardewGenetics.Base/commission.friendship.v1` 标记单次，经验独立幂等；特别订单 `Complete` 托管清空后可用本地奖励路径恢复（`CodexRuntime.CommissionRewardRecorded` 仅跳过重复 XP，不推断任务完成），`CanOperate` 增加 Host 写入门禁；托管失败重试/提示节流。`i18n/default.json` 与 `zh.json` 对称新增 `escrow-inventory-full`、`escrow-invalid`、`quest-completion-pending`（共 29 个 `commission.*` 键）。
 - **R1-D**：保留“空槽暂存后 Host 联合事务消耗”保护并增加清晰本地化提示与自动恢复路径（腾出 1 空槽即继续）；不重构 Host 容器体系。
 - 未新增玩法/模板、未调整经济/经验、Core 未改；保持三项安全门禁（`false/true/true`）。验证仅静态核查、JSON/本地化校验、Release 编译与 `git diff --check`，未运行测试或模拟；实机未验收。
+
+## 通用悬停提示框避让（2026-12-28，自动化验证候选；实机未验证；未提交）
+
+- **能力**：世界作物遗传摘要改为经 `TooltipAvoidance` 统一绘制：通过只读 Harmony 观察原版 `IClickableMenu.drawHoverText` 最终重载与 `drawTextureBox`，收集本帧先于本模组绘制的其他提示框矩形（含 UIInfoSuite2 2.3.7 在 `RenderingHud` 绘制的作物剩余生长天数/浇水提示、机器/树/茶树等信息）；默认位置不冲突时保持原版鼠标锚点与边界行为，冲突时在安全区内为摘要选择保留 8 像素间距、优先不遮挡鼠标且移动最少的不重叠位置，无安全位置或摘要大于安全区时本帧隐藏，绝不覆盖其他模组提示框。观察与绘制不修改其他模组的文字、位置、尺寸或绘制结果，不识别绕过原版悬停入口的自绘 UI，也不处理晚于本模组绘制的提示框。
+- **实现文件**：`Ui/TooltipAvoidanceLayout.cs`（纯布局）、`Ui/TooltipAvoidance.cs`（运行时占用/绘制）、`Ui/TooltipLayoutHook.cs`（精确安装/撤回自身补丁）、`Ui/WorldCropTooltipRuntime.cs`（接入）、`ModEntry.cs`（安装钩子与 `Display.Rendering` 帧清空）。默认开启，无新增配置项、公共 API、存档字段或第三方依赖。
+- **验证**：Base Tests 576/576 通过（含 `TooltipAvoidanceTests` 6 项）；Base/Solution Release 构建 0 错误（保留既有两个 SpaceCore MSB3277 警告）；`git diff --check` 通过。实机 UIInfoSuite2 叠放、屏幕边缘、多提示框、UI 缩放和既有物品悬停摘要待用户验收；未运行 Production 套件、未打包/部署/修改 Mods 或存档。

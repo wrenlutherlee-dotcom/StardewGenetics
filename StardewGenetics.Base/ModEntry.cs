@@ -194,6 +194,8 @@ public sealed class ModEntry : Mod
         SmapiTooltipHook.Install(BaseOfficialContent.OwnerId,codexRuntime.Hover,
             codexRuntime.BuildTooltipSuffix,codexRuntime.ResolveTooltipHoveredItem,
             message=>Monitor.Log(message,LogLevel.Warn),message=>Monitor.Log(message,LogLevel.Debug));
+        TooltipLayoutHook.Install(BaseOfficialContent.OwnerId,
+            message=>Monitor.Log(message,LogLevel.Warn),message=>Monitor.Log(message,LogLevel.Debug));
         tastingRuntime.MarkHookInstalled(SmapiTastingHook.Install(BaseOfficialContent.OwnerId,tastingRuntime,
             message=>Monitor.Log(message,LogLevel.Warn)));
         SmapiGiftPreferenceHook.Install(BaseOfficialContent.OwnerId,npcPreferenceRuntime,
@@ -216,6 +218,7 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.Saving+=OnSaving;
         helper.Events.GameLoop.UpdateTicked+=OnBaseUpdateTicked;
         helper.Events.Display.RenderedHud+=OnRenderedHud;
+        helper.Events.Display.Rendering+=OnRendering;
         helper.Events.Input.ButtonPressed+=OnButtonPressed;
         helper.Events.Player.InventoryChanged+=OnInventoryChanged;
         helper.Events.Multiplayer.ModMessageReceived+=OnModMessageReceived;
@@ -1384,6 +1387,8 @@ public sealed class ModEntry : Mod
     }
 
     private void OnRenderedHud(object? sender,RenderedHudEventArgs e)=>worldCropTooltip?.Draw(e);
+
+    private void OnRendering(object? sender,RenderingEventArgs e)=>TooltipAvoidance.BeginFrame();
 
     private static bool MatchKey(string? configured,string fallback,SButton button)
     {

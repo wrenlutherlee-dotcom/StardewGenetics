@@ -178,7 +178,7 @@ public sealed class AlphaR05UprootAndWorldHoverTests
                     "codexRuntime.Hover.RecentAt(Game1.getMouseX(),Game1.getMouseY()) is Item",
                     "helper.Input.GetCursorPosition()","cursor.Tile","Game1.currentLocation",
                     "location.terrainFeatures.TryGetValue","feature is HoeDirt","location.Objects.TryGetValue",
-                    "obj is IndoorPot","IClickableMenu.drawHoverText(e.SpriteBatch,activeSuffix,Game1.smallFont)",
+                    "obj is IndoorPot","TooltipAvoidance.Draw(e.SpriteBatch,activeSuffix,Game1.smallFont)",
                     "Game1.activeClickableMenu!=null","Context.ScreenId==0","config.ShowGeneticTooltips",
                     "inspection.InspectEntity(BaseOfficialContent.OwnerId,selectedCrop)",
                     "summaryCache.TryGet(selectedCrop","summaryCache.Set(selectedCrop","summaryCache.Clear()",

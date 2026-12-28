@@ -262,7 +262,8 @@ public sealed class AlphaR04DefectRemediationTests
         Assert.Contains("helper.Input.GetCursorPosition()",world,StringComparison.Ordinal);
         Assert.Contains("cursor.Tile",world,StringComparison.Ordinal);
         Assert.DoesNotContain("cursor.GrabTile",world,StringComparison.Ordinal);
-        Assert.Contains("IClickableMenu.drawHoverText",world,StringComparison.Ordinal);
+        Assert.Contains("TooltipAvoidance.Draw(e.SpriteBatch,activeSuffix,Game1.smallFont)",world,
+            StringComparison.Ordinal);
         Assert.Contains("Game1.activeClickableMenu!=null",world,StringComparison.Ordinal);
         Assert.Contains("config.ShowGeneticTooltips",world,StringComparison.Ordinal);
         Assert.DoesNotContain("ObserveMaterial",world,StringComparison.Ordinal);

@@ -256,7 +256,8 @@ internal sealed class WorldCropTooltipRuntime
         if(selection.Location==null||!ReferenceEquals(selection.Location,Game1.currentLocation))return;
         try
         {
-            IClickableMenu.drawHoverText(e.SpriteBatch,activeSuffix,Game1.smallFont);
+            // 经统一悬停框避让布局绘制：本帧其他模组已绘制的提示框占据默认位置时自动换位，无安全位置时隐藏。
+            TooltipAvoidance.Draw(e.SpriteBatch,activeSuffix,Game1.smallFont);
         }
         catch(Exception ex)
         {

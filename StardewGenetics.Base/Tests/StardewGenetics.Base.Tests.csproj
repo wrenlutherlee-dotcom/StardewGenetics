@@ -104,6 +104,7 @@
     <Compile Include="../Ui/GeneticsBrowserAccess.cs" Link="Base/Ui/GeneticsBrowserAccess.cs" />
     <Compile Include="../Ui/GeneticsBrowserModels.cs" Link="Base/Ui/GeneticsBrowserModels.cs" />
     <Compile Include="../Ui/GeneticsBrowserText.cs" Link="Base/Ui/GeneticsBrowserText.cs" />
+    <Compile Include="../Ui/TooltipAvoidanceLayout.cs" Link="Base/Ui/TooltipAvoidanceLayout.cs" />
     <Compile Include="../../StardewGenetics.Host/HostStackContract.cs" Link="Host/HostStackContract.cs" />
     <Compile Include="../../StardewGenetics.Host/GeneticsContentAsset.cs" Link="Host/GeneticsContentAsset.cs" />
     <Compile Include="../../StardewGenetics.Host/IGeneticsHostApi.cs" Link="Host/IGeneticsHostApi.cs" />
